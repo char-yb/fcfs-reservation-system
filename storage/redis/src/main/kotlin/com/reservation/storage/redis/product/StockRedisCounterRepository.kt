@@ -6,28 +6,32 @@ import org.redisson.api.RScript
 import org.redisson.api.RedissonClient
 import org.redisson.client.codec.StringCodec
 import org.springframework.stereotype.Repository
+import java.util.UUID
 
 @Repository
 class StockRedisCounterRepository(
     private val redissonClient: RedissonClient,
 ) : StockCounterRepository {
     @CircuitBreaker(name = "redis")
-    override fun decrement(productOptionId: Long): Long? =
-        redissonClient
-            .getScript(StringCodec.INSTANCE)
-            .eval<Long>(
-                RScript.Mode.READ_WRITE,
-                DECREMENT_IF_POSITIVE_SCRIPT,
-                RScript.ReturnType.INTEGER,
-                listOf(STOCK_KEY_PREFIX + productOptionId),
-            ).takeUnless { it == MISSING_KEY }
+    override fun decrement(productOptionId: Long): Long? = changeStock(productOptionId, "DECR").takeUnless { it == MISSING_KEY }
 
     override fun increment(productOptionId: Long) {
-        redissonClient.getScript(StringCodec.INSTANCE).eval<Long>(
+        changeStock(productOptionId, "INCR")
+    }
+
+    private fun changeStock(
+        productOptionId: Long,
+        command: String,
+    ): Long {
+        val stockKey = STOCK_KEY_PREFIX + productOptionId
+        // Redisson이 EVAL을 재전송해도 같은 결과 키를 쓴다. 중괄호 안의 값으로 재고 키와 슬롯을 맞춘다.
+        val resultKey = "stock-op:{$stockKey}:${UUID.randomUUID()}"
+        return redissonClient.getScript(StringCodec.INSTANCE).eval<Long>(
             RScript.Mode.READ_WRITE,
-            INCREMENT_IF_PRESENT_SCRIPT,
+            CHANGE_STOCK_SCRIPT,
             RScript.ReturnType.INTEGER,
-            listOf(STOCK_KEY_PREFIX + productOptionId),
+            listOf(stockKey, resultKey),
+            command,
         )
     }
 
@@ -42,23 +46,25 @@ class StockRedisCounterRepository(
     companion object {
         private const val STOCK_KEY_PREFIX = "stock:"
         private const val MISSING_KEY = -2L
-        private const val INCREMENT_IF_PRESENT_SCRIPT =
+        private const val RESULT_TTL_SECONDS = 30
+        private const val CHANGE_STOCK_SCRIPT =
             """
-            if redis.call('EXISTS', KEYS[1]) == 0 then
-                return 0
+            local previous = redis.call('GET', KEYS[2])
+            if previous then
+                return tonumber(previous)
             end
-            return redis.call('INCR', KEYS[1])
-            """
-        private const val DECREMENT_IF_POSITIVE_SCRIPT =
-            """
+
             local current = redis.call('GET', KEYS[1])
             if not current then
                 return $MISSING_KEY
             end
-            if tonumber(current) <= 0 then
+            if ARGV[1] == 'DECR' and tonumber(current) <= 0 then
                 return -1
             end
-            return redis.call('DECR', KEYS[1])
+
+            local remaining = redis.call(ARGV[1], KEYS[1])
+            redis.call('SET', KEYS[2], remaining, 'EX', $RESULT_TTL_SECONDS)
+            return remaining
             """
     }
 }
