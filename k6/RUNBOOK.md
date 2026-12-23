@@ -318,3 +318,24 @@ Redis fallback은 설계 목표로 문서화되어 있지만, 이 변경에서 �
 | Midnight mixed | checkout 5 TPS + booking 5~20 TPS, 총 25초 | 통과, confirmed 10, sold out 327, checkout unexpected 0% |
 
 정식 결과를 남길 때는 3장의 500 TPS, 1000 TPS 명령을 `spikeDuration = '5m'` 상태로 실행하고 `k6/results/`의 summary export를 함께 보관한다.
+
+## 예약 성공 경로
+
+재고 10개의 급등 실험과 분리해 예약부터 모의 카드 승인, 주문 확정까지 측정한다.
+아래 초기화 명령은 옵션 1의 주문과 결제, 사용자 1~1000의 잔액을 재설정한다. 테스트 전용 스택에서만 실행한다.
+
+1. `k6/scenarios/booking-success.js` 상단에서 `targetTps`와 `duration`을 정한다.
+2. 매 구간마다 아래 명령을 실행한다. 기본 재고 10개 대신 20,000개를 준비하며 목표 요청 수보다 재고가 커야 한다.
+3. 임계값 위반으로 k6가 종료 코드 99를 반환해도 요청이 끝난 후 정합성을 확인한다.
+
+```bash
+./k6/scripts/reset-local-data.sh --booking-success
+k6 run --summary-export k6/results/success.json k6/scenarios/booking-success.js
+confirmed=$(python3 -c 'import json; print(int(json.load(open("k6/results/success.json"))["metrics"].get("booking_success_total", {}).get("count", 0)))')
+./k6/scripts/verify-local-invariants.sh --confirmed "$confirmed"
+```
+
+`booking_success_total`의 건수와 초당 확정 수, `booking_confirmed_duration`의 p95·p99를 기록한다.
+매진과 락 실패는 기존 시나리오에서 분류 가능한 응답이므로 `http_req_failed`만으로 성공 여부를 판단할 수 없다.
+이 시나리오는 모든 요청이 확정되고 `dropped_iterations`가 0이어야 한다.
+`--confirmed`는 기존 재고 검사에 응답·확정 건수 대조와 주문별 카드 승인 건수·금액 검사를 추가한다.

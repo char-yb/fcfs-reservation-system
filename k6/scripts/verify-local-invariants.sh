@@ -10,6 +10,11 @@ mysql_password="reservation"
 product_option_id=1
 allow_redis_drift=0
 
+if [[ $# -gt 0 ]] && ! [[ $# -eq 2 && "$1" == "--confirmed" && "${2:-}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo "사용법: $0 [--confirmed 성공건수]" >&2
+    exit 1
+fi
+
 failures=0
 
 fail() {
@@ -92,6 +97,29 @@ fi
 
 if [[ "$pending_orders" -ne 0 ]]; then
     fail "완료된 부하테스트 이후 pending_orders는 0이어야 합니다"
+fi
+
+if [[ $# -eq 2 ]]; then
+    if [[ "$confirmed_orders" -ne "$2" ]]; then
+        fail "응답 성공 수($2)와 확정 주문 수($confirmed_orders)가 다릅니다"
+    fi
+
+    invalid_payments="$(mysql_query "
+        SELECT COUNT(*) FROM (
+            SELECT o.id
+            FROM orders o
+            JOIN order_products op ON op.order_id = o.id
+            LEFT JOIN payments p ON p.order_id = o.id
+            WHERE op.product_option_id = ${product_option_id} AND o.status = 'CONFIRMED'
+            GROUP BY o.id, o.total_amount
+            HAVING COUNT(p.id) <> 1
+                OR SUM(p.status = 'APPROVED' AND p.method = 'CREDIT_CARD' AND p.amount = o.total_amount) <> 1
+        ) invalid;
+    ")"
+    echo "invalid_payments=${invalid_payments}"
+    if [[ "$invalid_payments" -ne 0 ]]; then
+        fail "승인 카드 결제가 한 건이 아니거나 주문 금액과 일치하지 않습니다"
+    fi
 fi
 
 if [[ "$failures" -gt 0 ]]; then
