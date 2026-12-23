@@ -100,6 +100,17 @@ if [[ "$pending_orders" -ne 0 ]]; then
 fi
 
 if [[ $# -eq 2 ]]; then
+    commit_settings="$(mysql_query "
+        SELECT @@GLOBAL.innodb_log_writer_threads, @@GLOBAL.innodb_flush_log_at_trx_commit,
+               @@GLOBAL.sync_binlog, @@GLOBAL.log_bin;
+    ")"
+    read -r writer_threads flush_at_commit sync_binlog log_bin <<<"$commit_settings"
+    echo "innodb_log_writer_threads=$writer_threads"
+    echo "innodb_flush_log_at_trx_commit=$flush_at_commit sync_binlog=$sync_binlog log_bin=$log_bin"
+    if [[ "$flush_at_commit" != 1 || "$sync_binlog" != 1 || "$log_bin" != 1 ]]; then
+        fail "예약 성공 부하 비교에는 MySQL 커밋 동기화와 바이너리 로그가 모두 활성화되어야 합니다"
+    fi
+
     if [[ "$confirmed_orders" -ne "$2" ]]; then
         fail "응답 성공 수($2)와 확정 주문 수($confirmed_orders)가 다릅니다"
     fi
