@@ -344,6 +344,30 @@ k6 Booking 시나리오는 다음 응답을 expected response로 본다.
 
 ## 7. Gradle 검증
 
+### GitHub Actions와 동일한 전체 검증
+
+[Backend CI](../.github/workflows/ci.yml)는 main 대상 PR과 main 푸시에서 다음 명령을 실행한다.
+JDK 25와 실행 중인 Docker가 필요하다. Testcontainers가 Redis와 MySQL을 시작하므로 별도 Compose 실행이나 운영 DB 접속 정보는 필요 없다.
+
+```bash
+./gradlew ktlintCheck test :apps:domain:jacocoTestCoverageVerification :apps:application:jacocoTestCoverageVerification
+```
+
+전체 모듈의 테스트와 린트, 도메인 및 애플리케이션의 기존 라인 커버리지 하한(80%)을 검사한다.
+Gradle 테스트 결과는 각 모듈의 `build/reports/tests/test/index.html`에서 확인한다.
+
+### MySQL 동시성 검증
+
+```bash
+./gradlew :apps:api:test --tests '*MySqlBookingFacadeConcurrencyTest'
+```
+
+`mysql-test` 프로필에서 MySQL 8.4 컨테이너에 Flyway 마이그레이션을 적용한다. 로컬 시드는 로드하지 않는다.
+H2와 동일한 예약·포인트 동시성 테스트를 실행하고 연결된 DB와 REPEATABLE READ 격리 수준을 확인한다.
+재고 카운터는 장애와 키 유실을 재현하기 위해 모의 객체를 사용한다. Redis Lua 동작은 `:storage:redis:test`에서 실제 Redis로 검증한다.
+
+### 로컬 검증 명령
+
 문서만 변경했더라도 설정과 코드 drift를 잡기 위해 기본 검증을 실행한다.
 
 ```bash
