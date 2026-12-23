@@ -27,7 +27,7 @@ class BookingReservationProcessorTest :
             val processorClass = BookingReservationProcessor::class.java
 
             processorClass
-                .getDeclaredMethod("reserve", BookingCommand::class.java, BookingProductOption::class.java)
+                .getDeclaredMethod("reserve", BookingCommand::class.java, BookingProductOption::class.java, Boolean::class.javaPrimitiveType)
                 .getAnnotation(Transactional::class.java)
                 .propagation shouldBe Propagation.REQUIRES_NEW
             processorClass

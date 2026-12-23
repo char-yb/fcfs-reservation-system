@@ -5,6 +5,7 @@ import com.reservation.application.fixture.FakePaymentRepository
 import com.reservation.application.payment.PaymentService
 import com.reservation.application.payment.PaymentStrategyRegistry
 import com.reservation.application.payment.PaymentValidator
+import com.reservation.application.payment.PointPaymentWriter
 import com.reservation.application.payment.command.PaymentCommand
 import com.reservation.domain.payment.PaymentMethod
 import com.reservation.support.error.ErrorException
@@ -48,6 +49,7 @@ fun paymentServiceFixture(
             PaymentService(
                 strategyRegistry = PaymentStrategyRegistry(strategies),
                 validator = PaymentValidator(),
+                pointWriter = PointPaymentWriter(paymentRepository),
                 paymentRepository = paymentRepository,
                 outboxEventRepository = outboxRepository,
             ),

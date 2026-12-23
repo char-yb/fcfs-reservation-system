@@ -16,6 +16,6 @@ class ProductStockCoreRepository(
     override fun decrementStock(productOptionId: Long): Boolean = jpaRepository.decrementStock(productOptionId) > 0
 
     override fun incrementStock(productOptionId: Long) {
-        jpaRepository.incrementStock(productOptionId)
+        check(jpaRepository.incrementStock(productOptionId) == 1)
     }
 }

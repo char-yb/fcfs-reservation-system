@@ -28,6 +28,8 @@ class FakeOrderRepository(
         return saved
     }
 
+    override fun startCompensation(id: Long): Boolean = orders[id]?.status == OrderStatus.PENDING
+
     override fun updateStatus(
         id: Long,
         status: OrderStatus,

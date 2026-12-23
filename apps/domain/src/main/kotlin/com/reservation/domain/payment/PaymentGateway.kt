@@ -9,5 +9,8 @@ interface PaymentGateway {
 
     fun charge(request: PgChargeRequest): PgChargeResponse
 
+    // 조회 불가 또는 미등록 요청은 거절로 간주하지 않는다.
+    fun lookup(externalRequestId: String): PgRecord? = null
+
     fun cancel(transactionId: String): PgCancelResponse
 }

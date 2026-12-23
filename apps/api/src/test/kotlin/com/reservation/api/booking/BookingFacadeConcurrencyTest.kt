@@ -1,6 +1,7 @@
 package com.reservation.api.booking
 
 import com.reservation.application.booking.BookingFacade
+import com.reservation.application.booking.PendingOrderRecovery
 import com.reservation.application.booking.command.BookingCommand
 import com.reservation.application.payment.PaymentOutcomeUnknown
 import com.reservation.application.payment.command.PaymentCommand
@@ -101,6 +102,9 @@ open class BookingFacadeConcurrencyTest {
 
     private fun <T> anyArgument(): T = Mockito.any()
 
+    @Autowired
+    lateinit var recovery: PendingOrderRecovery
+
     private class ProcessStopped : Error()
 
     @Test
@@ -129,6 +133,105 @@ open class BookingFacadeConcurrencyTest {
         attempt.pgTransactionId shouldBe null
         attempt.externalRequestId.isNullOrBlank() shouldBe false
         attempt.externalRequestId shouldBe approvedRequest.externalRequestId
+        recovery.recoverBefore(LocalDateTime.now().minusMinutes(15))
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.PENDING
+        recovery.recoverBefore(LocalDateTime.now().plusSeconds(1))
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.CONFIRMED
+        val recovered = paymentJpaRepository.findAll().single()
+        recovered.status shouldBe PaymentStatus.APPROVED
+        recovered.pgTransactionId.isNullOrBlank() shouldBe false
+        Mockito.verify(cardGateway).charge(anyArgument())
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 0
+    }
+
+    private fun interruptMixedPayment(
+        token: String,
+        fallback: Boolean = false,
+    ): Long {
+        val option = saveOpenBookingOptionWithStock(quantity = 1)
+        if (fallback) Mockito.`when`(stockCounterRepository.decrement(option)).thenReturn(null)
+        pointService.charge(1L, 30_000L)
+        val command =
+            bookingCommand(
+                option,
+                UUID.randomUUID().toString(),
+                listOf(
+                    PaymentCommand(PaymentMethod.Y_POINT, 30_000L, 1L),
+                    PaymentCommand(PaymentMethod.CREDIT_CARD, 70_000L, 1L, mapOf("cardToken" to token)),
+                ),
+            )
+        Mockito
+            .doAnswer { invocation ->
+                try {
+                    invocation.callRealMethod()
+                } catch (e: ErrorException) {
+                    e.errorType shouldBe ErrorType.PAYMENT_DECLINED
+                }
+                throw ProcessStopped()
+            }.`when`(cardGateway)
+            .charge(anyArgument())
+        shouldThrow<ProcessStopped> { bookingFacade.booking(command) }
+        pointService.getPoint(1L).pointBalance shouldBe 0L
+        return option
+    }
+
+    @Test
+    fun concurrentRecoveryRefundsDeclinedMixedPaymentOnce() {
+        val option = interruptMixedPayment("exceeded_limit_test")
+        val cutoff = LocalDateTime.now().plusSeconds(1)
+        concurrently(4) { recovery.recoverBefore(cutoff) }
+        recovery.recoverBefore(cutoff)
+
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.FAILED
+        (orderProductJpaRepository.findAll().single().canceledAt != null) shouldBe true
+        paymentJpaRepository.findAll().associate { it.method to it.status } shouldBe
+            mapOf(PaymentMethod.Y_POINT to PaymentStatus.CANCELLED, PaymentMethod.CREDIT_CARD to PaymentStatus.FAILED)
+        pointTransactionJpaRepository.findAll().single().status shouldBe PointTransactionStatus.REFUNDED
+        pointService.getPoint(1L).pointBalance shouldBe 30_000L
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 1
+        Mockito.verify(stockCounterRepository).increment(option)
+    }
+
+    @Test
+    fun missingStockRollsBackAllRecoveryWrites() {
+        val option = interruptMixedPayment("exceeded_limit_test")
+        productStockJpaRepository.deleteById(option)
+        shouldThrow<IllegalStateException> { recovery.recoverBefore(LocalDateTime.now().plusSeconds(1)) }
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.PENDING
+        orderProductJpaRepository.findAll().single().canceledAt shouldBe null
+        paymentJpaRepository.findAll().single { it.method == PaymentMethod.CREDIT_CARD }.status shouldBe PaymentStatus.PENDING
+        pointTransactionJpaRepository.findAll().single().status shouldBe PointTransactionStatus.DEDUCTED
+        pointService.getPoint(1L).pointBalance shouldBe 0L
+        Mockito.verify(stockCounterRepository, Mockito.never()).increment(option)
+    }
+
+    @Test
+    fun recoveryDoesNotIncrementRedisForFallbackReservation() {
+        val option = interruptMixedPayment("exceeded_limit_test", fallback = true)
+        recovery.recoverBefore(LocalDateTime.now().plusSeconds(1))
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.FAILED
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 1
+        Mockito.verify(stockCounterRepository, Mockito.never()).increment(option)
+    }
+
+    @Test
+    fun approvedMixedPaymentRequiresUnrefundedPointDebit() {
+        val option = interruptMixedPayment("card-token")
+        pointService.refund(pointTransactionJpaRepository.findAll().single().transactionId)
+        recovery.recoverBefore(LocalDateTime.now().plusSeconds(1))
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.PENDING
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 0
+        Mockito.verify(stockCounterRepository, Mockito.never()).increment(option)
+    }
+
+    @Test
+    fun confirmedMixedPaymentRetainsBothDebits() {
+        val option = interruptMixedPayment("card-token")
+        recovery.recoverBefore(LocalDateTime.now().plusSeconds(1))
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.CONFIRMED
+        (orderProductJpaRepository.findAll().single().confirmedAt != null) shouldBe true
+        paymentJpaRepository.findAll().count { it.status == PaymentStatus.APPROVED } shouldBe 2
+        pointService.getPoint(1L).pointBalance shouldBe 0L
         productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 0
     }
 
@@ -139,6 +242,7 @@ open class BookingFacadeConcurrencyTest {
         Mockito.doThrow(IllegalStateException("PG response lost")).`when`(cardGateway).charge(anyArgument())
 
         shouldThrow<PaymentOutcomeUnknown> { bookingFacade.booking(command) }
+        recovery.recoverBefore(LocalDateTime.now().plusSeconds(1))
         shouldThrow<ErrorException> { bookingFacade.booking(command) }.errorType shouldBe ErrorType.DUPLICATE_REQUEST
 
         Mockito.verify(cardGateway).charge(anyArgument())

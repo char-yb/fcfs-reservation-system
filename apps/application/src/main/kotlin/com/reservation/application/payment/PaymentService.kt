@@ -23,6 +23,7 @@ import java.util.UUID
 class PaymentService(
     private val strategyRegistry: PaymentStrategyRegistry,
     private val validator: PaymentValidator,
+    private val pointWriter: PointPaymentWriter,
     private val paymentRepository: PaymentRepository,
     private val outboxEventRepository: OutboxEventRepository,
 ) {
@@ -60,11 +61,7 @@ class PaymentService(
             for (command in ordered) {
                 val strategy = strategyRegistry.get(command.method)
                 if (command.method == PaymentMethod.Y_POINT) {
-                    val result = strategy.pay(command)
-                    results.add(result)
-                    paymentRepository.saveAll(
-                        listOf(Payment(0L, orderId, result.method, result.amount, PaymentStatus.APPROVED, result.transactionId, null)),
-                    )
+                    results.add(pointWriter.deduct(orderId, command, strategy))
                 } else {
                     results.add(chargePg(orderId, command, strategy))
                 }

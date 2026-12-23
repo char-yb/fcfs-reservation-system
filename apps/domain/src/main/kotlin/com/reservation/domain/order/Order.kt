@@ -10,6 +10,7 @@ data class Order(
     val totalAmount: Money,
     val status: OrderStatus,
     val orderKey: String,
+    val redisReserved: Boolean? = null,
 ) {
     constructor(
         id: Long,

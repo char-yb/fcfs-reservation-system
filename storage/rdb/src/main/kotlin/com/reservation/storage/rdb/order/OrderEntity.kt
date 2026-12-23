@@ -29,6 +29,10 @@ class OrderEntity(
     var status: OrderStatus = OrderStatus.PENDING,
     @Column(name = "order_key", nullable = false, length = 64)
     val orderKey: String,
+    @Column(name = "redis_reserved")
+    val redisReserved: Boolean? = null,
+    @Column(name = "compensation_started")
+    val compensationStarted: Boolean = false,
 ) : BaseEntity() {
     fun toDomain(): Order =
         Order(
@@ -37,6 +41,7 @@ class OrderEntity(
             totalAmount = Money(totalAmount),
             status = status,
             orderKey = orderKey,
+            redisReserved = redisReserved,
         )
 
     companion object {
@@ -44,11 +49,13 @@ class OrderEntity(
             userId: Long,
             totalAmount: BigDecimal,
             orderKey: String,
+            redisReserved: Boolean? = null,
         ): OrderEntity =
             OrderEntity(
                 userId = userId,
                 totalAmount = totalAmount,
                 orderKey = orderKey,
+                redisReserved = redisReserved,
             )
     }
 }

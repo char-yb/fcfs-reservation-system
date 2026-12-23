@@ -7,6 +7,8 @@ interface OrderRepository {
 
     fun save(order: Order): Order
 
+    fun startCompensation(id: Long): Boolean
+
     fun updateStatus(
         id: Long,
         status: OrderStatus,

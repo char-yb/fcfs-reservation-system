@@ -6,6 +6,7 @@ import com.reservation.application.booking.command.BookingCommand
 import com.reservation.application.payment.PaymentService
 import com.reservation.application.payment.PaymentStrategyRegistry
 import com.reservation.application.payment.PaymentValidator
+import com.reservation.application.payment.PointPaymentWriter
 import com.reservation.application.payment.command.PaymentCommand
 import com.reservation.application.payment.fixture.RecordingPaymentStrategy
 import com.reservation.application.product.ProductService
@@ -112,6 +113,7 @@ fun bookingFacadeFixture(
                 PaymentService(
                     strategyRegistry = PaymentStrategyRegistry(strategies),
                     validator = PaymentValidator(),
+                    pointWriter = PointPaymentWriter(paymentRepository),
                     paymentRepository = paymentRepository,
                     outboxEventRepository = outboxRepository,
                 ),

@@ -30,6 +30,7 @@ class BookingReservationProcessor(
     fun reserve(
         command: BookingCommand,
         bookingOption: BookingProductOption,
+        redisReserved: Boolean = false,
     ): Order {
         // 정상 경로는 주문 저장 시 uk_order_key로 중복을 막고, 충돌하면 같은 트랜잭션의 차감도 롤백한다.
         if (!productStockRepository.decrementStock(command.productOptionId)) {
@@ -46,6 +47,7 @@ class BookingReservationProcessor(
                     totalAmount = command.totalAmount,
                     status = OrderStatus.PENDING,
                     orderKey = command.orderKey,
+                    redisReserved = redisReserved,
                 ),
             )
         orderProductRepository.save(
@@ -57,6 +59,9 @@ class BookingReservationProcessor(
         )
         return order
     }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun startCompensation(orderId: Long): Boolean = orderRepository.startCompensation(orderId)
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun confirm(orderId: Long): Order {

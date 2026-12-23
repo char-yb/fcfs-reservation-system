@@ -22,6 +22,7 @@ class OrderCoreRepository(
                 userId = order.userId,
                 totalAmount = order.totalAmount.amount,
                 orderKey = order.orderKey,
+                redisReserved = order.redisReserved,
             )
         return try {
             jpaRepository.save(entity).toDomain()
@@ -29,6 +30,8 @@ class OrderCoreRepository(
             throw ErrorException(ErrorType.DUPLICATE_REQUEST, e)
         }
     }
+
+    override fun startCompensation(id: Long): Boolean = jpaRepository.startCompensation(id) == 1
 
     override fun updateStatus(
         id: Long,

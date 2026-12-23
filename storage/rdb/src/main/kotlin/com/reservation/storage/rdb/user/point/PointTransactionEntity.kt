@@ -50,5 +50,5 @@ class PointTransactionEntity(
         newTransaction = false
     }
 
-    fun toDomain(): PointTransaction = PointTransaction(transactionId, userId, amount)
+    fun toDomain(): PointTransaction = PointTransaction(transactionId, userId, amount, status == PointTransactionStatus.REFUNDED)
 }

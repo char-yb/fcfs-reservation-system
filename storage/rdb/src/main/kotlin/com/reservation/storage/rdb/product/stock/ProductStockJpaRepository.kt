@@ -13,7 +13,7 @@ interface ProductStockJpaRepository : JpaRepository<ProductStockEntity, Long> {
 
     @Modifying
     @Query(
-        "UPDATE ProductStockEntity s SET s.remainingQuantity = s.remainingQuantity + 1, s.updatedAt = CURRENT_TIMESTAMP WHERE s.productOptionId = :productOptionId",
+        "UPDATE ProductStockEntity s SET s.remainingQuantity = s.remainingQuantity + 1, s.updatedAt = CURRENT_TIMESTAMP WHERE s.productOptionId = :productOptionId AND s.remainingQuantity < s.totalQuantity",
     )
     fun incrementStock(productOptionId: Long): Int
 }

@@ -4,6 +4,7 @@ data class PointTransaction(
     val transactionId: String,
     val userId: Long,
     val amount: Long,
+    val refunded: Boolean = false,
 )
 
 interface UserPointRepository {

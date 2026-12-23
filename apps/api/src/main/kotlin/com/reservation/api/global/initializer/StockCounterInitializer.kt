@@ -2,6 +2,7 @@ package com.reservation.api.global.initializer
 
 import com.reservation.application.product.StockService
 import com.reservation.support.extension.logger
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import org.springframework.stereotype.Component
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Component
  * 진행 중인 예약과 차이가 생길 수 있으므로 요청 경로에서는 재초기화하지 않는다.
  */
 @Component
+@ConditionalOnWebApplication
 class StockCounterInitializer(
     private val stockService: StockService,
 ) {

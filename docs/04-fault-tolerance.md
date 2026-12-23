@@ -179,19 +179,43 @@ WHERE order_id = :orderId
 ORDER BY id;
 ```
 
-PG 측에서 같은 `external_request_id`의 승인 여부와 금액을 확인한다. `PENDING`만으로 호출 전 중단과 승인 후 중단을 구분할 수 없으므로 확인 전 재승인, 포인트 환불, 재고 반환을 하지 않는다. 현재 모의 PG는 외부 거래 조회를 제공하지 않는다.
+#### 복구 CLI
 
-예약 DB 트랜잭션은 이미 커밋됐고 결제 실행 중 서버가 종료되면 다음 상태가 남을 수 있다.
+기존 서비스와 같은 MySQL 및 Redis 환경 변수를 설정한 별도 프로세스에서 실행한다. 아래 명령은 실제 주문을 변경한다. 로컬 기본 프로필의 인메모리 H2는 재시작 후 데이터가 유지되지 않는다.
 
-| DB 상태 | PG 상태 | 위험 |
-|---|---|---|
-| 주문 `PENDING`, DB 재고 차감 | 결제 요청 전 | 재고 누수 |
-| 주문 `PENDING`, DB 재고 차감 | 결제 결과 불명 | 재고 누수 + 결제 불명 |
-| 주문 `PENDING`, DB 재고 차감 | 결제 성공 | 결제 성공 + 주문 미확정 |
+```bash
+./gradlew :apps:api:bootJar
+java -jar apps/api/build/libs/api-0.0.1-SNAPSHOT.jar --spring.profiles.active=prod --recover-pending
+```
 
-현재 구현은 이 케이스를 자동 복구하지 않는다. 특히 서버가 `Y_POINT` 차감 후 payment 저장 전에 종료되면, DB의 승인 결제 기록만으로는 포인트 차감 여부를 판단할 수 없다. 따라서 단순히 오래된 `PENDING` 주문을 실패 처리하고 재고를 복구하는 스크립트는 안전하지 않다.
+실행 시점 기준 생성 후 15분이 지난 주문을 ID 순으로 100건씩 읽고 한 번 순회한 뒤 종료한다. 시간은 후보를 추리는 데만 사용한다. HTTP 서버와 기동 시 Redis 전체 초기화는 실행하지 않는다. 운영자가 실행하거나 외부 작업 실행기에서 호출한다.
 
-운영 복구를 하려면 PG 승인 결과, 포인트 차감 이력, payment 저장 상태를 먼저 대조해야 한다. 이 영역의 수동 복구 기준, 관리자 API 또는 Spring Batch Job 기반 복구 방식, PG 결과 조회 기반 복구는 [`06-long-term-roadmap.md`](./06-long-term-roadmap.md)의 Phase 1에서 추적한다.
+| 대조 결과 | 복구 동작 |
+|---|---|
+| PG 승인과 결제 수단, 요청 ID, 금액, 기존 거래 ID가 일치하고 포인트 원장까지 주문 총액과 일치 | 승인 거래 ID 기록, 주문 확정, 주문 상품 확정 시각 기록. 재고 유지 |
+| 포인트 전액 결제이며 해당 사용자의 차감 원장이 일치하고 미환불 | 주문 확정 |
+| PG 거절 또는 취소 확인 | 차감한 포인트가 있으면 한 번만 환불하고 주문 실패, 주문 상품 취소, DB 재고 반환 |
+| V8 이후 주문이 결제 전 또는 일부 포인트 차감 후 PG 시도 저장 전에 중단 | 해당 포인트만 환불하고 주문 실패 및 재고 반환 |
+| PG 기록 없음, 결과 불명, 금액·사용자·원장 불일치, 승인됐지만 포인트가 이미 환불됨 | 주문 보류. 재승인이나 임의 재고 반환 금지 |
+| 보상 시작 표시가 있는 주문 | 자동 대조 대상에서 제외. 보상 처리 결과와 outbox를 별도 확인 |
+
+카드와 Y 페이 모의 PG는 같은 DB의 `mock_pg_charges`에 별도 트랜잭션으로 결과를 남긴다. 실제 PG 연동 시에는 `PaymentGateway.lookup`을 해당 업체의 요청 ID 조회 API로 구현해야 한다. V8 적용 전에는 모의 PG 승인 기록이 없을 수 있다. 기존 주문에서 차감 근거가 불완전하면 운영자가 거래를 대조해야 한다.
+
+PG 조회는 주문 트랜잭션 밖에서 수행한다. 주문 행을 잠근 뒤 조회 전후의 결제 목록과 포인트 거래를 확인한다. 주문과 결제, 포인트 환불, 주문 상품 및 DB 재고를 한 트랜잭션에 반영한다. 포인트 신규 차감과 결제 행도 함께 커밋한다. 결제 시도 저장 시 주문 잠금을 획득해 이미 종료된 주문의 결제 시작을 차단한다.
+
+`orders.redis_reserved`가 참인 경우에만 DB 커밋 후 Redis를 한 번 증가시킨다. DB 단독 예약이나 출처가 불명확한 과거 주문에는 증가시키지 않는다. 커밋 직후 프로세스 중단이나 Redis 실패 시 DB와 카운터 차이가 남을 수 있으므로 별도 대조한다.
+
+실행 로그에서 주문 ID와 PG 상태, 처리 결과를 확인한다. 보류는 오류 종료와 구별한다. 처리 예외가 발생하면 나머지 주문도 시도한 뒤 실패로 종료한다. 다음 쿼리로 보류 주문의 포인트 거래와 보상 진행 여부를 확인할 수 있다.
+
+```sql
+SELECT o.id, o.compensation_started, o.redis_reserved, p.method, p.amount, p.status,
+       p.external_request_id, p.pg_transaction_id, t.user_id, t.amount, t.status
+FROM orders o
+LEFT JOIN payments p ON p.order_id = o.id
+LEFT JOIN point_transactions t ON p.method = 'Y_POINT' AND t.transaction_id = p.pg_transaction_id
+WHERE o.status = 'PENDING' AND o.created_at < NOW() - INTERVAL 15 MINUTE
+ORDER BY o.id, p.id;
+```
 
 ### 6.2 lock 보유 중 서버 종료
 

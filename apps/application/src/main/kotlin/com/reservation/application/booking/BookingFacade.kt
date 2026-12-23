@@ -36,7 +36,7 @@ class BookingFacade(
             stockService.executeWithStockReservation(
                 productOptionId = command.productOptionId,
                 action = {
-                    reservedOrder = bookingReservationProcessor.reserve(command, bookingOption)
+                    reservedOrder = bookingReservationProcessor.reserve(command, bookingOption, redisReserved = true)
                 },
                 fallbackAction = {
                     reservedOrder = bookingReservationProcessor.reserve(command, bookingOption)
@@ -55,6 +55,8 @@ class BookingFacade(
         } catch (e: Exception) {
             log.warn(e) { "예약 결제/확정 실패 orderId=${reservedOrder.id}, DB 재고 복구" }
             if (paymentResults.isNotEmpty()) {
+                // 복구가 이미 확정한 결제는 취소하지 않는다.
+                if (!bookingReservationProcessor.startCompensation(reservedOrder.id)) throw e
                 val compensationFailures = paymentService.compensate(reservedOrder.id, paymentResults)
                 paymentService.markCancelled(reservedOrder.id, paymentResults - compensationFailures.toSet())
             }

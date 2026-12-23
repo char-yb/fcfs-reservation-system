@@ -238,7 +238,7 @@ class BookingFacadeTest :
                 .status shouldBe OrderStatus.FAILED
         }
 
-        "포인트 저장 실패 시 포인트를 보상하고 PG 호출 전에 주문과 재고를 복구한다" {
+        "포인트 저장 실패 시 PG 호출 전에 주문과 재고를 복구한다" {
             val events = mutableListOf<String>()
             val fixture =
                 bookingFacadeFixture(
@@ -272,7 +272,6 @@ class BookingFacadeTest :
                     "stock:decrement",
                     "order:PENDING",
                     "pay:Y_POINT",
-                    "cancel:Y_POINT:tx_Y_POINT",
                     "order:FAILED",
                     "stock:increment",
                 )
