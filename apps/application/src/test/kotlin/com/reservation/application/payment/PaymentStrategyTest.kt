@@ -103,10 +103,11 @@ class PaymentStrategyTest :
         }
 
         "Y 포인트 취소는 거래 식별자를 기준으로 환불한다" {
-            val repository = FakeUserPointRepository(listOf(userPoint(pointBalance = 10_000L)))
+            val repository = FakeUserPointRepository(listOf(userPoint(pointBalance = 30_000L)))
             val strategy = YPointPaymentStrategy(UserPointService(repository))
 
-            val result = strategy.cancel("pt_1_20000_uuid")
+            val payment = strategy.pay(PaymentCommand(PaymentMethod.Y_POINT, 20_000L, 1L))
+            val result = strategy.cancel(payment.transactionId)
 
             result.method shouldBe PaymentMethod.Y_POINT
             repository.points[1L]?.pointBalance shouldBe 30_000L

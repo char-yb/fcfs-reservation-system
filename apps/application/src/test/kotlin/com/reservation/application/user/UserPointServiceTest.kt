@@ -48,7 +48,7 @@ class UserPointServiceTest :
 
             val transactionId = service.deduct(userId = 1L, amount = 7_000L)
 
-            transactionId.startsWith("pt_1_7000_") shouldBe true
+            repository.transactions[transactionId]?.amount shouldBe 7_000L
             repository.points[1L]?.pointBalance shouldBe 3_000L
         }
 
@@ -74,15 +74,23 @@ class UserPointServiceTest :
 
             exception.errorType shouldBe ErrorType.INSUFFICIENT_POINT
             repository.points[1L]?.pointBalance shouldBe 3_000L
+            repository.transactions.size shouldBe 0
         }
 
-        "포인트 거래 식별자로 환불한다" {
-            val repository = FakeUserPointRepository(listOf(userPoint(pointBalance = 3_000L)))
-            val service = UserPointService(repository)
+        "같은 금액의 거래도 각각 한 번만 환불한다" {
+            val service = UserPointService(FakeUserPointRepository(listOf(userPoint(pointBalance = 100L))))
+            val first = service.deduct(1L, 40L)
+            val second = service.deduct(1L, 40L)
+            repeat(100) { service.refund(first) }
+            service.getPoint(1L).pointBalance shouldBe 60L
+            service.refund(second)
+            service.getPoint(1L).pointBalance shouldBe 100L
+        }
 
-            service.refund("pt_1_7000_uuid")
-
-            repository.points[1L]?.pointBalance shouldBe 10_000L
+        "미등록 거래 ID에서 사용자와 금액을 추출하지 않는다" {
+            val service = UserPointService(FakeUserPointRepository(listOf(userPoint(pointBalance = 100L))))
+            shouldThrow<ErrorException> { service.refund("pt_1_7000_uuid") }.errorType shouldBe ErrorType.INVALID_REQUEST
+            service.getPoint(1L).pointBalance shouldBe 100L
         }
 
         "0과 음수는 충전하거나 차감할 수 없다" {
@@ -95,5 +103,6 @@ class UserPointServiceTest :
             }
             repository.findByUserId(2L) shouldBe null
             service.getPoint(1L).pointBalance shouldBe 100L
+            repository.transactions.size shouldBe 0
         }
     })

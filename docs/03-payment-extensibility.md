@@ -119,6 +119,7 @@ val txId = userPointService.deduct(command.userId, command.pointAmount())
 ```
 
 예약 전에 결제 조합과 합계를 검증하고 Y 포인트는 양의 정수만 허용한다. 실제 차감에도 같은 정확 변환을 적용한다.
+차감과 거래 기록은 함께 커밋한다. 환불은 DB의 거래에서 사용자와 금액을 읽고 DEDUCTED에서 REFUNDED로 변경한 요청만 잔액을 복구한다. 이미 환불된 거래는 성공으로 끝내며 미등록 거래는 보상 실패로 기록할 수 있도록 오류를 반환한다.
 
 포인트는 내부 DB 변경이고, 카드/Y 페이는 외부 PG 호출이다. 이 차이는 전략 내부에 캡슐화되어 `PaymentService`는 결제 수단별 세부 흐름을 알 필요가 없다.
 

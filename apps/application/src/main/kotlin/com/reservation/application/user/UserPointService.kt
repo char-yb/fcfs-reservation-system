@@ -1,5 +1,6 @@
 package com.reservation.application.user
 
+import com.reservation.domain.user.PointTransaction
 import com.reservation.domain.user.UserPoint
 import com.reservation.domain.user.UserPointRepository
 import com.reservation.support.error.ErrorException
@@ -41,15 +42,18 @@ class UserPointService(
                 ?: throw ErrorException(ErrorType.USER_NOT_FOUND)
             throw ErrorException(ErrorType.INSUFFICIENT_POINT)
         }
-        return "pt_${userId}_${amount}_${UUID.randomUUID()}"
+        val transactionId = "pt_${UUID.randomUUID()}"
+        userPointRepository.recordDeduction(PointTransaction(transactionId, userId, amount))
+        return transactionId
     }
 
     @Transactional
     fun refund(transactionId: String) {
-        val parts = transactionId.split("_")
-        val userId = parts[1].toLong()
-        val amount = parts[2].toLong()
-        if (!userPointRepository.increase(userId, amount)) {
+        val transaction =
+            userPointRepository.findTransaction(transactionId)
+                ?: throw ErrorException(ErrorType.INVALID_REQUEST)
+        if (!userPointRepository.markRefunded(transactionId)) return
+        if (!userPointRepository.increase(transaction.userId, transaction.amount)) {
             throw ErrorException(ErrorType.USER_NOT_FOUND)
         }
     }

@@ -1,5 +1,6 @@
 package com.reservation.application.fixture
 
+import com.reservation.domain.user.PointTransaction
 import com.reservation.domain.user.UserPoint
 import com.reservation.domain.user.UserPointRepository
 
@@ -7,6 +8,17 @@ class FakeUserPointRepository(
     initialPoints: List<UserPoint> = emptyList(),
 ) : UserPointRepository {
     val points: MutableMap<Long, UserPoint> = initialPoints.associateBy { it.userId }.toMutableMap()
+
+    val transactions = mutableMapOf<String, PointTransaction>()
+    private val refunded = mutableSetOf<String>()
+
+    override fun recordDeduction(transaction: PointTransaction) {
+        transactions[transaction.transactionId] = transaction
+    }
+
+    override fun findTransaction(transactionId: String): PointTransaction? = transactions[transactionId]
+
+    override fun markRefunded(transactionId: String): Boolean = transactionId in transactions && refunded.add(transactionId)
 
     override fun findByUserId(userId: Long): UserPoint? = points[userId]
 

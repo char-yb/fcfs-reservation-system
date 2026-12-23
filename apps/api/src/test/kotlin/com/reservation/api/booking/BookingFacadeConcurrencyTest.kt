@@ -3,6 +3,7 @@ package com.reservation.api.booking
 import com.reservation.application.booking.BookingFacade
 import com.reservation.application.booking.command.BookingCommand
 import com.reservation.application.payment.command.PaymentCommand
+import com.reservation.application.user.UserPointService
 import com.reservation.domain.order.OrderStatus
 import com.reservation.domain.payment.PaymentMethod
 import com.reservation.domain.product.ProductType
@@ -24,6 +25,7 @@ import com.reservation.storage.rdb.user.point.UserPointJpaRepository
 import com.reservation.support.error.ErrorException
 import com.reservation.support.error.ErrorType
 import com.reservation.support.redis.RedisUnavailableException
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
@@ -31,6 +33,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -69,6 +72,12 @@ class BookingFacadeConcurrencyTest {
     @Autowired
     lateinit var userPointJpaRepository: UserPointJpaRepository
 
+    @Autowired
+    lateinit var pointService: UserPointService
+
+    @Autowired
+    lateinit var jdbc: JdbcTemplate
+
     @MockitoBean
     lateinit var stockCounterRepository: StockCounterRepository
 
@@ -81,6 +90,7 @@ class BookingFacadeConcurrencyTest {
         bookingScheduleJpaRepository.deleteAll()
         productOptionJpaRepository.deleteAll()
         productJpaRepository.deleteAll()
+        jdbc.update("DELETE FROM point_transactions")
         userPointJpaRepository.deleteAll()
         Mockito.reset(stockCounterRepository)
     }
@@ -94,19 +104,7 @@ class BookingFacadeConcurrencyTest {
             .thenThrow(RedisUnavailableException("redis down"))
         val orderKey = UUID.randomUUID().toString()
         val command = bookingCommand(productOptionId = productOptionId, orderKey = orderKey)
-        val executor = Executors.newFixedThreadPool(2)
-        val start = CountDownLatch(1)
-        val futures =
-            (1..2).map {
-                executor.submit<Result<OrderStatus>> {
-                    start.await()
-                    runCatching { bookingFacade.booking(command).status }
-                }
-            }
-
-        start.countDown()
-        val results = futures.map { it.get(5, TimeUnit.SECONDS) }
-        executor.shutdown()
+        val results = concurrently(2) { runCatching { bookingFacade.booking(command).status } }
 
         results.count { it.getOrNull() == OrderStatus.CONFIRMED } shouldBe 1
         results.count { result ->
@@ -127,35 +125,16 @@ class BookingFacadeConcurrencyTest {
         Mockito
             .`when`(stockCounterRepository.decrement(productOptionId))
             .thenThrow(RedisUnavailableException("redis down"))
-        val executor = Executors.newFixedThreadPool(2)
-        val start = CountDownLatch(1)
-        val futures =
-            (1..2).map {
-                executor.submit<Result<OrderStatus>> {
-                    start.await()
-                    runCatching {
-                        bookingFacade
-                            .booking(
-                                bookingCommand(
-                                    productOptionId = productOptionId,
-                                    orderKey = UUID.randomUUID().toString(),
-                                    payments =
-                                        listOf(
-                                            PaymentCommand(
-                                                method = PaymentMethod.Y_POINT,
-                                                amount = 100_000L,
-                                                userId = 1L,
-                                            ),
-                                        ),
-                                ),
-                            ).status
-                    }
-                }
+        val results =
+            concurrently(2) {
+                val command =
+                    bookingCommand(
+                        productOptionId = productOptionId,
+                        orderKey = UUID.randomUUID().toString(),
+                        payments = listOf(PaymentCommand(PaymentMethod.Y_POINT, 100_000L, 1L)),
+                    )
+                runCatching { bookingFacade.booking(command).status }
             }
-
-        start.countDown()
-        val results = futures.map { it.get(5, TimeUnit.SECONDS) }
-        executor.shutdown()
 
         results.count { it.getOrNull() == OrderStatus.CONFIRMED } shouldBe 1
         results.count { result ->
@@ -168,6 +147,53 @@ class BookingFacadeConcurrencyTest {
         productStockJpaRepository.findById(productOptionId).orElseThrow().remainingQuantity shouldBe 1
         paymentJpaRepository.findAll().size shouldBe 1
     }
+
+    @Test
+    fun concurrentRefundCreditsOnce() {
+        pointService.charge(1L, 100L)
+        val id = pointService.deduct(1L, 40L)
+
+        concurrently(100) { pointService.refund(id) }
+
+        pointService.getPoint(1L).pointBalance shouldBe 100L
+        jdbc.queryForObject(
+            "SELECT COUNT(*) FROM point_transactions WHERE transaction_id = ? AND status = 'REFUNDED'",
+            Long::class.java,
+            id,
+        ) shouldBe 1L
+    }
+
+    @Test
+    fun refundRollsBackWhenBalanceUpdateFails() {
+        pointService.charge(1L, 100L)
+        val id = pointService.deduct(1L, 40L)
+        userPointJpaRepository.deleteById(1L)
+
+        shouldThrow<ErrorException> { pointService.refund(id) }.errorType shouldBe ErrorType.USER_NOT_FOUND
+        pointService.charge(1L, 60L)
+        pointService.refund(id)
+        pointService.getPoint(1L).pointBalance shouldBe 100L
+    }
+
+    private fun <T> concurrently(
+        count: Int,
+        action: () -> T,
+    ): List<T> =
+        Executors.newFixedThreadPool(count).use { executor ->
+            val ready = CountDownLatch(count)
+            val start = CountDownLatch(1)
+            val futures =
+                List(count) {
+                    executor.submit<T> {
+                        ready.countDown()
+                        start.await(10, TimeUnit.SECONDS) shouldBe true
+                        action()
+                    }
+                }
+            ready.await(5, TimeUnit.SECONDS) shouldBe true
+            start.countDown()
+            futures.map { it.get(10, TimeUnit.SECONDS) }
+        }
 
     private fun saveOpenBookingOptionWithStock(quantity: Int): Long {
         val now = LocalDateTime.now()
