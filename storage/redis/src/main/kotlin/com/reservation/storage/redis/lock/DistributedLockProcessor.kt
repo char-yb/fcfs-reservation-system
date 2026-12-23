@@ -38,9 +38,10 @@ class DistributedLockProcessor(
         lock: RLock,
     ) {
         try {
-            if (lock.isHeldByCurrentThread) {
-                lock.unlock()
-            }
+            // Redisson 공정락의 해제 Lua가 현재 스레드의 소유권을 확인한 뒤 같은 실행에서 해제한다.
+            lock.unlock()
+        } catch (_: IllegalMonitorStateException) {
+            log.warn { "분산락 소유권 변경으로 해제 생략 key=$key" }
         } catch (e: RedisException) {
             log.warn(e) { "분산락 해제 실패 key=$key, lease 만료 대기" }
         }
