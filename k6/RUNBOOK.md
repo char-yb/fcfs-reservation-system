@@ -339,3 +339,16 @@ confirmed=$(python3 -c 'import json; print(int(json.load(open("k6/results/succes
 매진과 락 실패는 기존 시나리오에서 분류 가능한 응답이므로 `http_req_failed`만으로 성공 여부를 판단할 수 없다.
 이 시나리오는 모든 요청이 확정되고 `dropped_iterations`가 0이어야 한다.
 `--confirmed`는 기존 재고 검사에 응답·확정 건수 대조와 주문별 카드 승인 건수·금액 검사를 추가한다.
+
+### MySQL 커밋 지연 비교
+
+테스트 전용 로컬 스택에서 위의 `k6 run` 한 줄을 다음 명령으로 바꾼다. 초기화와 종료 후 정합성 검사는 동일하다. 저장소 루트에서 실행한다.
+
+```bash
+./k6/scripts/measure-booking-commit.sh --summary-export k6/results/success.json
+```
+
+스크립트는 로컬 MySQL 컨테이너의 root 계정으로 Performance Schema를 읽는다.
+실행 전후 `fcfs_reservation`의 COMMIT 히스토그램 차이에서 표본 수, p99 버킷 상한(ms), 10ms·100ms 이상 건수를 출력한다.
+다른 쓰기 요청을 중단하고 구간 중 DB 재시작이나 통계 초기화를 피한다.
+락 실패로 k6가 99를 반환해도 측정 결과를 출력하고 종료 코드를 유지한다.
