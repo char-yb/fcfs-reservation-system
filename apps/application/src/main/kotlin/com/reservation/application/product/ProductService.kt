@@ -17,7 +17,7 @@ class ProductService(
         productRepository.findById(productId)
             ?: throw ErrorException(ErrorType.PRODUCT_NOT_FOUND)
 
-    @Transactional(readOnly = true)
+    // 상품·옵션·일정은 한 쿼리로 읽는다. Checkout에서는 호출자의 읽기 트랜잭션에 참여한다.
     fun getBookingOption(productOptionId: Long): BookingProductOption =
         productRepository.findBookingOptionById(productOptionId)
             ?: throw ErrorException(ErrorType.PRODUCT_NOT_FOUND)

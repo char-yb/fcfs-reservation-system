@@ -6,6 +6,7 @@ import com.reservation.application.payment.command.PaymentCommand
 import com.reservation.application.user.UserPointService
 import com.reservation.domain.order.OrderStatus
 import com.reservation.domain.payment.PaymentMethod
+import com.reservation.domain.product.ProductRepository
 import com.reservation.domain.product.ProductType
 import com.reservation.domain.product.StockCounterRepository
 import com.reservation.fixture.RedisContainerFixture
@@ -50,6 +51,9 @@ import java.util.concurrent.TimeUnit
 open class BookingFacadeConcurrencyTest {
     @Autowired
     lateinit var bookingFacade: BookingFacade
+
+    @Autowired
+    lateinit var productRepository: ProductRepository
 
     @Autowired
     lateinit var productJpaRepository: ProductJpaRepository
@@ -234,13 +238,32 @@ open class BookingFacadeConcurrencyTest {
             futures.map { it.get(10, TimeUnit.SECONDS) }
         }
 
-    private fun saveOpenBookingOptionWithStock(quantity: Int): Long {
+    @Test
+    @DisplayName("예약 상품과 일정이 모두 연결된 옵션만 조회한다")
+    fun bookingOptionRequiresBookingProductAndSchedule() {
+        val id = saveOpenBookingOptionWithStock(quantity = 1)
+        val option = requireNotNull(productRepository.findBookingOptionById(id))
+        option.id shouldBe id
+        option.productName shouldBe "room"
+        option.optionName shouldBe "standard"
+        option.schedule.checkInAt.plusDays(1) shouldBe option.schedule.checkOutAt
+
+        bookingScheduleJpaRepository.deleteAll()
+        productRepository.findBookingOptionById(id) shouldBe null
+        val goods = saveOpenBookingOptionWithStock(quantity = 1, type = ProductType.GOODS)
+        productRepository.findBookingOptionById(goods) shouldBe null
+    }
+
+    private fun saveOpenBookingOptionWithStock(
+        quantity: Int,
+        type: ProductType = ProductType.BOOKING,
+    ): Long {
         val now = LocalDateTime.now()
         val product =
             productJpaRepository.save(
                 ProductEntity(
                     name = "room",
-                    type = ProductType.BOOKING,
+                    type = type,
                 ),
             )
         val option =

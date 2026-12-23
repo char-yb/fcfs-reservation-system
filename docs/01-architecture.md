@@ -252,6 +252,8 @@ CREATE TABLE payments
 GET /api/v1/checkout/{userId}?productOptionId={productOptionId}
 ```
 
+예약과 주문서에서 사용하는 상품·옵션·일정은 `ProductOptionJpaRepository.findBookingOption`의 조인 한 번으로 읽는다. 예약 상품이 아니거나 일정이 없는 옵션은 조회 결과에서 제외한다. 예약에서는 단일 조회를 위한 별도 트랜잭션을 열지 않고, 주문서에서는 `CheckoutService`의 읽기 트랜잭션에 참여한다.
+
 응답의 `remainingQuantity`는 조회 시점의 참고값이다. 실제 차감은 Booking API에서 수행한다.
 
 ### 6.2 Booking
