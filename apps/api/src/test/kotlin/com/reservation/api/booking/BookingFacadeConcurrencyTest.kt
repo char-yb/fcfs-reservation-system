@@ -47,7 +47,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 @SpringBootTest
-class BookingFacadeConcurrencyTest {
+open class BookingFacadeConcurrencyTest {
     @Autowired
     lateinit var bookingFacade: BookingFacade
 

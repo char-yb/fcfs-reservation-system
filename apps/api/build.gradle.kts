@@ -16,16 +16,10 @@ dependencies {
     testImplementation(libs.spring.boot.starter.actuator.test)
     testImplementation(libs.spring.boot.starter.data.jpa.test)
     testImplementation(libs.testcontainers)
+    testImplementation(libs.mysql.testcontainers)
 }
 
 tasks.withType<Test>().configureEach {
-    if (System.getenv("DOCKER_API_VERSION").isNullOrBlank()) {
-        environment("DOCKER_API_VERSION", "1.40")
-    }
-    if (System.getProperty("api.version").isNullOrBlank()) {
-        systemProperty("api.version", "1.40")
-    }
-
     val orbstackSocket = file("${System.getProperty("user.home")}/.orbstack/run/docker.sock")
     if (System.getenv("DOCKER_HOST").isNullOrBlank() && orbstackSocket.exists()) {
         environment("DOCKER_HOST", "unix://$orbstackSocket")
