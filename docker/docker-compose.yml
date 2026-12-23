@@ -3,6 +3,8 @@ name: fcfs-reservation
 services:
   mysql:
     image: mysql:8.4
+    # 단일 옵션 예약 부하에서 redo 동기화 비용을 줄인다. 커밋 내구성은 기본값을 유지한다.
+    command: ["--innodb-log-writer-threads=OFF"]
     container_name: fcfs-reservation-mysql
     environment:
       TZ: Asia/Seoul

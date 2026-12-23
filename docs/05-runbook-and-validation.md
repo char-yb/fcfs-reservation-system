@@ -38,6 +38,10 @@ REDIS_RESERVATION_PORT=6379
 docker compose -f docker/docker-compose.yml up -d --build
 ```
 
+로컬 Compose의 MySQL은 단일 옵션 예약 실험에 맞춰 `--innodb-log-writer-threads=OFF`로 시작한다. 기존 컨테이너에는 위 명령으로 재생성 시 적용된다. 볼륨을 삭제할 필요는 없다. 기본 동작을 비교하려면 MySQL 서비스의 해당 command 줄을 제거하고 재생성한다. [측정 조건과 결과](12-booking-commit-latency.md)
+
+`k6/scripts/verify-local-invariants.sh --confirmed <확정 건수>`는 쓰기 스레드 값을 출력하고 `innodb_flush_log_at_trx_commit=1`, `sync_binlog=1`, `log_bin=1`을 확인한다.
+
 상태 확인:
 
 ```bash
