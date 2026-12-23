@@ -81,7 +81,7 @@ class BookingReservationProcessorTest :
             stockRepository.stocks[1L]?.remainingQuantity shouldBe 0
         }
 
-        "같은 주문 키가 있으면 중복 요청으로 거부하고 재고를 차감하지 않는다" {
+        "DB 재고가 없어도 같은 주문 키가 있으면 중복 요청으로 거부한다" {
             val orderRepository =
                 FakeOrderRepository(
                     listOf(pendingOrder()),
@@ -89,7 +89,7 @@ class BookingReservationProcessorTest :
             val orderProductRepository = FakeOrderProductRepository()
             val stockRepository =
                 FakeProductStockRepository(
-                    listOf(productStock(remainingQuantity = 1)),
+                    listOf(productStock(remainingQuantity = 0)),
                 )
             val processor = BookingReservationProcessor(stockRepository, orderRepository, orderProductRepository)
 
@@ -99,7 +99,7 @@ class BookingReservationProcessorTest :
                 }
 
             exception.errorType shouldBe ErrorType.DUPLICATE_REQUEST
-            stockRepository.stocks[1L]?.remainingQuantity shouldBe 1
+            stockRepository.stocks[1L]?.remainingQuantity shouldBe 0
         }
 
         "실패 처리와 DB 재고 복구를 함께 수행한다" {

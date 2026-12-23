@@ -103,6 +103,23 @@ open class BookingFacadeConcurrencyTest {
     }
 
     @Test
+    @DisplayName("확정된 주문 키 재사용 시 DB 차감은 롤백하고 Redis 재고만 한 번 복구한다")
+    fun duplicateOrderRestoresStock() {
+        val option = saveOpenBookingOptionWithStock(quantity = 2)
+        Mockito.`when`(stockCounterRepository.decrement(option)).thenReturn(1L, 0L)
+        val command = bookingCommand(option, UUID.randomUUID().toString())
+
+        bookingFacade.booking(command).status shouldBe OrderStatus.CONFIRMED
+        shouldThrow<ErrorException> { bookingFacade.booking(command) }.errorType shouldBe ErrorType.DUPLICATE_REQUEST
+
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 1
+        orderJpaRepository.count() shouldBe 1L
+        orderProductJpaRepository.count() shouldBe 1L
+        paymentJpaRepository.count() shouldBe 1L
+        Mockito.verify(stockCounterRepository).increment(option)
+    }
+
+    @Test
     @DisplayName("Redis 장애 fallback에서 동일 주문 키 동시 요청은 하나만 확정한다")
     fun sameOrderKeyWithRedisFallback() {
         val productOptionId = saveOpenBookingOptionWithStock(quantity = 2)

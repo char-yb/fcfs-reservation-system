@@ -31,11 +31,12 @@ class BookingReservationProcessor(
         command: BookingCommand,
         bookingOption: BookingProductOption,
     ): Order {
-        val existing = orderRepository.findByOrderKey(command.orderKey)
-        if (existing != null) throw ErrorException(ErrorType.DUPLICATE_REQUEST)
-
-        val stockDecremented = productStockRepository.decrementStock(command.productOptionId)
-        if (!stockDecremented) throw ErrorException(ErrorType.STOCK_SOLD_OUT)
+        // 정상 경로는 주문 저장 시 uk_order_key로 중복을 막고, 충돌하면 같은 트랜잭션의 차감도 롤백한다.
+        if (!productStockRepository.decrementStock(command.productOptionId)) {
+            // 저장까지 가지 않는 경우에도 기존 주문 키에는 중복 오류를 우선한다.
+            if (orderRepository.findByOrderKey(command.orderKey) != null) throw ErrorException(ErrorType.DUPLICATE_REQUEST)
+            throw ErrorException(ErrorType.STOCK_SOLD_OUT)
+        }
 
         val order =
             orderRepository.save(
