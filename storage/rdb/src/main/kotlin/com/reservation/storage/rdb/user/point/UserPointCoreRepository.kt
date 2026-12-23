@@ -3,39 +3,27 @@ package com.reservation.storage.rdb.user.point
 import com.reservation.domain.user.PointTransaction
 import com.reservation.domain.user.UserPoint
 import com.reservation.domain.user.UserPointRepository
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Repository
 
 @Repository
 class UserPointCoreRepository(
     private val jpaRepository: UserPointJpaRepository,
-    private val jdbc: JdbcTemplate,
+    private val transactionRepository: PointTransactionJpaRepository,
 ) : UserPointRepository {
     override fun recordDeduction(transaction: PointTransaction) {
-        jdbc.update(
-            "INSERT INTO point_transactions (transaction_id, user_id, amount) VALUES (?, ?, ?)",
-            transaction.transactionId,
-            transaction.userId,
-            transaction.amount,
+        transactionRepository.save(
+            PointTransactionEntity(
+                transactionId = transaction.transactionId,
+                userId = transaction.userId,
+                amount = transaction.amount,
+            ),
         )
     }
 
     override fun findTransaction(transactionId: String): PointTransaction? =
-        jdbc
-            .query(
-                "SELECT transaction_id, user_id, amount FROM point_transactions WHERE transaction_id = ?",
-                { row, _ -> PointTransaction(row.getString("transaction_id"), row.getLong("user_id"), row.getLong("amount")) },
-                transactionId,
-            ).singleOrNull()
+        transactionRepository.findById(transactionId).orElse(null)?.toDomain()
 
-    override fun markRefunded(transactionId: String): Boolean =
-        jdbc.update(
-            """
-            UPDATE point_transactions SET status = 'REFUNDED', refunded_at = CURRENT_TIMESTAMP
-            WHERE transaction_id = ? AND status = 'DEDUCTED'
-            """,
-            transactionId,
-        ) == 1
+    override fun markRefunded(transactionId: String): Boolean = transactionRepository.markRefunded(transactionId) == 1
 
     override fun findByUserId(userId: Long): UserPoint? = jpaRepository.findById(userId).orElse(null)?.toDomain()
 

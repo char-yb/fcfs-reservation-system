@@ -20,6 +20,9 @@ import com.reservation.storage.rdb.product.option.ProductOptionEntity
 import com.reservation.storage.rdb.product.option.ProductOptionJpaRepository
 import com.reservation.storage.rdb.product.stock.ProductStockEntity
 import com.reservation.storage.rdb.product.stock.ProductStockJpaRepository
+import com.reservation.storage.rdb.user.point.PointTransactionEntity
+import com.reservation.storage.rdb.user.point.PointTransactionJpaRepository
+import com.reservation.storage.rdb.user.point.PointTransactionStatus
 import com.reservation.storage.rdb.user.point.UserPointEntity
 import com.reservation.storage.rdb.user.point.UserPointJpaRepository
 import com.reservation.support.error.ErrorException
@@ -33,7 +36,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -76,7 +79,7 @@ class BookingFacadeConcurrencyTest {
     lateinit var pointService: UserPointService
 
     @Autowired
-    lateinit var jdbc: JdbcTemplate
+    lateinit var pointTransactionJpaRepository: PointTransactionJpaRepository
 
     @MockitoBean
     lateinit var stockCounterRepository: StockCounterRepository
@@ -90,7 +93,7 @@ class BookingFacadeConcurrencyTest {
         bookingScheduleJpaRepository.deleteAll()
         productOptionJpaRepository.deleteAll()
         productJpaRepository.deleteAll()
-        jdbc.update("DELETE FROM point_transactions")
+        pointTransactionJpaRepository.deleteAll()
         userPointJpaRepository.deleteAll()
         Mockito.reset(stockCounterRepository)
     }
@@ -156,11 +159,27 @@ class BookingFacadeConcurrencyTest {
         concurrently(100) { pointService.refund(id) }
 
         pointService.getPoint(1L).pointBalance shouldBe 100L
-        jdbc.queryForObject(
-            "SELECT COUNT(*) FROM point_transactions WHERE transaction_id = ? AND status = 'REFUNDED'",
-            Long::class.java,
-            id,
-        ) shouldBe 1L
+        val transaction = pointTransactionJpaRepository.findAll().single()
+        transaction.transactionId shouldBe id
+        transaction.status shouldBe PointTransactionStatus.REFUNDED
+        (transaction.refundedAt != null) shouldBe true
+    }
+
+    @Test
+    @DisplayName("중복 거래 ID로 저장해도 환불한 원거래를 덮어쓰지 않는다")
+    fun duplicateTransactionCannotOverwriteRefund() {
+        pointService.charge(1L, 100L)
+        val id = pointService.deduct(1L, 40L)
+        pointService.refund(id)
+
+        shouldThrow<DataIntegrityViolationException> {
+            pointTransactionJpaRepository.save(PointTransactionEntity(id, 2L, 90L))
+        }
+
+        val original = pointTransactionJpaRepository.findById(id).orElseThrow()
+        original.userId shouldBe 1L
+        original.amount shouldBe 40L
+        original.status shouldBe PointTransactionStatus.REFUNDED
     }
 
     @Test
@@ -170,6 +189,9 @@ class BookingFacadeConcurrencyTest {
         userPointJpaRepository.deleteById(1L)
 
         shouldThrow<ErrorException> { pointService.refund(id) }.errorType shouldBe ErrorType.USER_NOT_FOUND
+        val transaction = pointTransactionJpaRepository.findById(id).orElseThrow()
+        transaction.status shouldBe PointTransactionStatus.DEDUCTED
+        transaction.refundedAt shouldBe null
         pointService.charge(1L, 60L)
         pointService.refund(id)
         pointService.getPoint(1L).pointBalance shouldBe 100L

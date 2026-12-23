@@ -54,12 +54,13 @@ abstract class BaseEntity {
 }
 ```
 
-**`BaseEntity`를 상속하지 않는 엔티티가 있다**: `ProductStockEntity`, `UserPointEntity`, `OutboxEventEntity`, `OrderProductEntity`.
+**`BaseEntity`를 상속하지 않는 엔티티가 있다**: `ProductStockEntity`, `UserPointEntity`, `PointTransactionEntity`, `OutboxEventEntity`, `OrderProductEntity`.
 
 | 엔티티 | `BaseEntity` 상속 안 하는 이유 |
 |---|---|
 | `ProductStockEntity` | PK가 `product_option_id` (FK). 재고는 옵션 생성 시 함께 만들어지고 삭제되지 않는다. `createdAt`이 필요 없고, soft delete 개념도 없다. |
 | `UserPointEntity` | PK가 `user_id` (FK). 포인트 잔액은 사용자 1:1 레코드다. 생성 시각보다 잔액과 최종 변경 시각(`updatedAt`)이 중요하다. |
+| `PointTransactionEntity` | 서비스가 발급한 거래 ID를 PK로 사용하고 생성·환불 시각을 기록한다. |
 | `OutboxEventEntity` | PK는 auto-increment지만 이벤트 특성상 `createdAt`을 직접 제어해야 하고, soft delete 대신 `status`와 `processed_at`으로 이벤트 생명주기를 관리한다. |
 | `OrderProductEntity` | 연결 엔티티로, 주문 타임라인(`orderedAt`, `confirmedAt`, `canceledAt`)을 직접 관리한다. soft delete 없이 상태 변경 시각만 기록한다. |
 
@@ -87,6 +88,8 @@ val userId: Long
 **확장성**
 
 `point_transactions`는 포인트 차감 한 건마다 거래 ID(PK), 사용자, 금액, 상태, 생성·환불 시각을 기록한다. 전액 환불만 지원하므로 거래 한 행의 상태 전이로 중복 환불을 막는다. 충전 이력은 저장하지 않는다.
+
+`PointTransactionEntity`는 저장 전에 이미 ID가 있으므로 `Persistable.isNew()`로 신규 거래를 구분한다. 새 거래를 저장할 때는 INSERT를 실행해 ID가 겹치면 기존 거래를 덮어쓰지 않고 차감을 롤백한다. 환불 시 `PointTransactionJpaRepository.markRefunded`가 JPQL로 차감 상태인 거래만 갱신한다. 갱신된 행이 한 건일 때만 같은 트랜잭션에서 잔액을 복구한다.
 
 ---
 
