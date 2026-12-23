@@ -371,3 +371,14 @@ confirmed=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1]))[
 임계값 미달(종료 코드 99)도 정합성을 검사한다. 조회는 확정 수가 0이고 DB·Redis 잔량이 모두 40,000이어야 한다.
 `checks`는 요청당 한 번 실행한다. `passes + fails`, `iterations.count`, `http_reqs.count`가 같고 목표 요청률 × 300 이상인지 확인한다.
 성공 처리량은 `iterations.rate × checks.value`이다. 전체 요청의 p99와 성공률, 누락, 정합성을 세 번 모두 통과한 최고 단계만 채택한다.
+
+### 100 요청/초 예약 지연 진단
+
+테스트 전용 API에서만 JVM 시작 옵션 `-XX:StartFlightRecording=name=fcfs,settings=default,maxsize=128m`을 적용한다. Actuator의 `health,metrics` 노출은 외부 포트가 없는 실험 환경으로 제한한다. 위 시나리오에서 `booking`, 100, `30s`로 예열하고 재초기화한 뒤 100, `5m`로 실행한다.
+
+- 본 측정 직전부터 종료까지 같은 시각 기준으로 호스트 `iostat`, `vm_stat`, VM `/proc/diskstats`, `/proc/pressure/io`를 약 1초 간격으로 수집한다. 디스크는 MySQL 볼륨이 있는 장치를 확인한다.
+- 컨테이너 내부에서 `/actuator/metrics/hikaricp.connections.{acquire,pending,active,timeout}`을 각각 조회하고 Redis의 `redis-cli --latency-history -i 1` 결과에 시각을 붙인다. acquire의 TOTAL_TIME 증가분을 COUNT 증가분으로 나눈다.
+- MySQL은 [기존 커밋 측정 스크립트](scripts/measure-booking-commit.sh)의 버킷별 누적값을 같은 간격으로 읽고 인접 표본의 차이에서 p99 상한을 계산한다. `file_summary_by_event_name`의 binlog와 innodb_log_file은 SUM_TIMER_MISC의 차이를 사용한다.
+- API 컨테이너에서 `jcmd 1 JFR.dump name=fcfs filename=/tmp/booking.jfr`로 저장한다. 덤프 복사가 지원되지 않으면 녹화가 계속되는 동안 완료된 JFR 조각만 시간순으로 복사한다. JVM 종료 시 임시 파일이 사라질 수 있다.
+- JDK 25의 `jfr print --events fcfs.LockPhase,jdk.GCPhasePause booking.jfr`로 확인한다. `acquired`는 `local.wait`와 `redis.acquire`에서만 판독한다. 로컬 락 획득 직후 남은 시간이 없으면 Redis 호출 전에 실패할 수 있다. `action`은 락 안의 작업 전체이며 예약 경로에서는 트랜잭션 커밋까지 포함한다. `redis.release`는 해제 호출 시간이다.
+- 예열을 제외한 시작·종료 시각과 k6 건수를 대조한다. 만료된 로컬 대기 구간과 다른 요청의 각 단계가 겹친 시간만 집계한다. GC는 다른 단계와 중첩될 수 있어 더하지 않는다.

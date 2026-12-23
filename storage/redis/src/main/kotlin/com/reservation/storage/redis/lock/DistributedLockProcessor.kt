@@ -24,12 +24,15 @@ class DistributedLockProcessor(
     ): T =
         localQueue.execute(key, waitTime) { remaining ->
             val lock = redisLockClient.getFairLock(key)
-            val acquired = redisLockClient.tryLock(key, lock, remaining, leaseTime)
+            val acquired =
+                measureLockPhase("redis.acquire") {
+                    redisLockClient.tryLock(key, lock, remaining, leaseTime).also { acquired = it }
+                }
             if (!acquired) throw ErrorException(ErrorType.LOCK_ACQUISITION_FAILED)
             try {
-                action()
+                measureLockPhase("action") { action() }
             } finally {
-                releaseLock(key, lock)
+                measureLockPhase("redis.release") { releaseLock(key, lock) }
             }
         }
 

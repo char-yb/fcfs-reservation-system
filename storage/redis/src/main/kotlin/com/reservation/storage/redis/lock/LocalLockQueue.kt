@@ -31,7 +31,9 @@ internal class LocalLockQueue {
         try {
             val acquired =
                 try {
-                    entry.lock.tryLock(budget - (System.nanoTime() - start), TimeUnit.NANOSECONDS)
+                    measureLockPhase("local.wait") {
+                        entry.lock.tryLock(budget - (System.nanoTime() - start), TimeUnit.NANOSECONDS).also { acquired = it }
+                    }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw ErrorException(ErrorType.LOCK_ACQUISITION_FAILED)
