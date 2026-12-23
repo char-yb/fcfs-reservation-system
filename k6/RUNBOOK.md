@@ -352,3 +352,22 @@ confirmed=$(python3 -c 'import json; print(int(json.load(open("k6/results/succes
 실행 전후 `fcfs_reservation`의 COMMIT 히스토그램 차이에서 표본 수, p99 버킷 상한(ms), 10ms·100ms 이상 건수를 출력한다.
 다른 쓰기 요청을 중단하고 구간 중 DB 재시작이나 통계 초기화를 피한다.
 락 실패로 k6가 99를 반환해도 측정 결과를 출력하고 종료 코드를 유지한다.
+
+## 지속 처리량 측정
+
+[측정 명세](../docs/spec/sustained-capacity.md)에 따라 예약과 조회를 분리한다. `sustained-capacity.js` 상단의 `endpoint`를 `booking` 또는 `checkout`으로 정하고 `targetRate`를 바꾼다. 예열은 30초로 하고 본 측정은 `5m`로 되돌린다.
+
+테스트 전용 스택에서만 실행한다. `--capacity`는 옵션 1의 주문과 결제, 사용자 1~1,000의 잔액을 초기화하고 재고 40,000개를 준비한다. 한 구간의 예약 요청 수가 이보다 작아야 한다. 단계와 회차마다 결과 파일명을 바꾼다.
+
+```bash
+mkdir -p k6/results
+out=k6/results/booking-30-1.json
+./k6/scripts/reset-local-data.sh --capacity
+k6 run --summary-export "$out" k6/scenarios/sustained-capacity.js
+confirmed=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1]))["metrics"].get("booking_success_total", {}).get("count", 0)))' "$out")
+./k6/scripts/verify-local-invariants.sh --confirmed "$confirmed"
+```
+
+임계값 미달(종료 코드 99)도 정합성을 검사한다. 조회는 확정 수가 0이고 DB·Redis 잔량이 모두 40,000이어야 한다.
+`checks`는 요청당 한 번 실행한다. `passes + fails`, `iterations.count`, `http_reqs.count`가 같고 목표 요청률 × 300 이상인지 확인한다.
+성공 처리량은 `iterations.rate × checks.value`이다. 전체 요청의 p99와 성공률, 누락, 정합성을 세 번 모두 통과한 최고 단계만 채택한다.

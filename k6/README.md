@@ -71,6 +71,7 @@ docker run --rm -i --network host -v "$PWD/k6:/scripts" grafana/k6 run /scripts/
 | `k6/lib/config.js` | `baseUrl`, `productOptionId`, `productPrice`, `stock`, `userStartId`, `userCount` |
 | `k6/scenarios/checkout-baseline.js` | `baseTps`, `duration`, `preAllocatedVUs`, `maxVUs` |
 | `k6/scenarios/booking-success.js` | `targetTps`, `duration`, `preAllocatedVUs`, `maxVUs`. [성공 경로 실행 절차](RUNBOOK.md#예약-성공-경로) |
+| `k6/scenarios/sustained-capacity.js` | `endpoint`, `targetRate`, `duration`. [지속 처리량 측정](RUNBOOK.md#지속-처리량-측정) |
 | `k6/scenarios/booking-spike.js` | `baseTps`, `peakTps`, `warmupDuration`, `rampDuration`, `spikeDuration` |
 | `k6/scenarios/midnight-mixed.js` | `checkoutTps`, `peakTps`, `mixedDuration`, `spikeDuration` |
 | `k6/scenarios/idempotency-race.js` | `raceTps`, `duration` |

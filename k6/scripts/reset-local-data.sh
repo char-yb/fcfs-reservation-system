@@ -14,8 +14,10 @@ product_price=100000
 stock=10
 if [[ $# -eq 1 && "$1" == "--booking-success" ]]; then
     stock=20000
+elif [[ $# -eq 1 && "$1" == "--capacity" ]]; then
+    stock=40000
 elif [[ $# -gt 0 ]]; then
-    echo "사용법: $0 [--booking-success]" >&2
+    echo "사용법: $0 [--booking-success|--capacity]" >&2
     exit 1
 fi
 user_start_id=1
