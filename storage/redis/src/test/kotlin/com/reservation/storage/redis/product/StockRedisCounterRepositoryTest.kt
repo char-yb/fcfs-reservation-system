@@ -41,9 +41,18 @@ class StockRedisCounterRepositoryTest :
         }
 
         "재고 카운터 키가 없으면 음수 키를 만들지 않는다" {
-            repository.decrement(2L) shouldBe -1L
+            repository.decrement(2L) shouldBe null
 
             redissonClient.keys.countExists("stock:2") shouldBe 0L
+        }
+        "복구는 기존 키만 증가시키고 유실된 키를 만들지 않는다" {
+            repository.initialize(3L, 1)
+            repository.decrement(3L) shouldBe 0L
+            repository.increment(3L)
+            repository.decrement(3L) shouldBe 0L
+            redissonClient.keys.delete("stock:3")
+            repository.increment(3L)
+            redissonClient.keys.countExists("stock:3") shouldBe 0L
         }
     }) {
     companion object {

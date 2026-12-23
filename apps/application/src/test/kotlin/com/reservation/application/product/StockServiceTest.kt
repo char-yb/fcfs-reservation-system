@@ -14,6 +14,23 @@ import java.time.Duration
 
 class StockServiceTest :
     StringSpec({
+        "카운터 누락 시 DB 예약 오류를 재시도하거나 카운터를 복구하지 않는다" {
+            val counter = FakeStockCounterRepository(missing = true)
+            val lock = RecordingDistributedLock()
+            val service = StockService(FakeProductStockRepository(), counter, lock)
+            var attempts = 0
+
+            shouldThrow<RedisUnavailableException> {
+                service.executeWithStockReservation(1L, { error("unexpected lock") }) {
+                    attempts++
+                    throw RedisUnavailableException("fallback failed")
+                }
+            }
+            attempts shouldBe 1
+            lock.calls.size shouldBe 0
+            counter.incrementCalls shouldBe 0
+        }
+
         "재고를 조회한다" {
             val stock = productStock(remainingQuantity = 7)
             val service =

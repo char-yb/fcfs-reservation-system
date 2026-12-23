@@ -33,7 +33,7 @@ class StockService(
 
     /**
      * L1(Redis counter) + L2(fair lock) 재고 예약 흐름 실행.
-     * Redis adapter가 장애 또는 circuit open 상태를 RedisUnavailableException으로 변환하면
+     * 카운터 키가 없거나 예약 시작 전에 RedisUnavailableException이 발생하면
      * L1/L2를 건너뛰고 fallbackAction을 DB-only fallback으로 실행한다.
      * action 내부 또는 lock 획득 실패 시 발생하는 모든 예외에서 L1 카운터를 복구한다.
      * L3(DB) 롤백은 호출자가 action 내에서 직접 처리한다.
@@ -43,16 +43,22 @@ class StockService(
         action: () -> Unit,
         fallbackAction: () -> Unit,
     ): Boolean {
-        var counterReserved = false
+        val remaining =
+            try {
+                stockCounterRepository.decrement(productOptionId)
+            } catch (e: RedisUnavailableException) {
+                log.warn(e) { "Redis 장애 감지, DB-only fallback 실행 productOptionId=$productOptionId" }
+                null
+            }
+        if (remaining == null) {
+            fallbackAction()
+            return false
+        }
+        if (remaining < 0) throw ErrorException(ErrorType.STOCK_SOLD_OUT)
+
         var actionStarted = false
 
         return try {
-            val remaining = stockCounterRepository.decrement(productOptionId)
-            if (remaining < 0) {
-                throw ErrorException(ErrorType.STOCK_SOLD_OUT)
-            }
-            counterReserved = true
-
             // tryLock(leaseTime)은 Redisson watchdog을 비활성화한다.
             // LOCK_LEASE_TIME은 DB 재고 차감 + PENDING 주문 생성 p99 응답 시간 + 버퍼 기준으로 설정한다.
             // 결제 실행은 락 밖에서 처리해 상품 옵션 단위 직렬화 시간을 줄인다.
@@ -66,13 +72,13 @@ class StockService(
                 true
             }
         } catch (e: RedisUnavailableException) {
-            if (counterReserved) restoreCounter(productOptionId)
+            restoreCounter(productOptionId)
             if (actionStarted) throw e
             log.warn(e) { "Redis 장애 감지, DB-only fallback 실행 productOptionId=$productOptionId" }
             fallbackAction()
             false
         } catch (e: Exception) {
-            if (counterReserved) restoreCounter(productOptionId)
+            restoreCounter(productOptionId)
             throw e
         }
     }

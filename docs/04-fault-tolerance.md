@@ -99,6 +99,7 @@ Redis 장애:
 
 | 예외 | fallback 여부 | 이유 |
 |---|---|---|
+| 카운터 키 부재 | 실행 | 초기화까지 DB로 처리하며 보상 INCR도 없는 키를 생성하지 않는다 |
 | `RedisUnavailableException` action 시작 전 | 실행 | Redis 없이 DB 조건부 update로 정합성 유지 가능 |
 | `RedisUnavailableException` action 시작 후 | 실행 안 함 | DB 예약이 이미 시작됐으므로 원래 흐름 보존 |
 | `STOCK_SOLD_OUT` | 실행 안 함 | 비즈니스 결과이며 Redis 장애가 아님 |

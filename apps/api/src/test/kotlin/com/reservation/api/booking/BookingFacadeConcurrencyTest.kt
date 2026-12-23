@@ -175,6 +175,23 @@ class BookingFacadeConcurrencyTest {
         pointService.getPoint(1L).pointBalance shouldBe 100L
     }
 
+    @Test
+    fun missingCounterUsesDbStockOnce() {
+        val option = saveOpenBookingOptionWithStock(quantity = 1)
+        Mockito.`when`(stockCounterRepository.decrement(option)).thenReturn(null)
+
+        val results =
+            concurrently(2) {
+                runCatching { bookingFacade.booking(bookingCommand(option, UUID.randomUUID().toString())).status }
+            }
+
+        results.count { it.getOrNull() == OrderStatus.CONFIRMED } shouldBe 1
+        results.count { (it.exceptionOrNull() as? ErrorException)?.errorType == ErrorType.STOCK_SOLD_OUT } shouldBe 1
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 0
+        orderJpaRepository.count() shouldBe 1L
+        Mockito.verify(stockCounterRepository, Mockito.never()).increment(option)
+    }
+
     private fun <T> concurrently(
         count: Int,
         action: () -> T,

@@ -42,8 +42,11 @@ Redis counter는 API 기동 시 `StockCounterInitializer`가 DB `product_stock.r
 현재 `StockRedisCounterRepository.decrement`는 Redisson `RScript`로 다음 Lua script를 실행한다.
 
 ```lua
-local current = tonumber(redis.call('GET', KEYS[1]) or '0')
-if current <= 0 then
+local current = redis.call('GET', KEYS[1])
+if not current then
+    return -2
+end
+if tonumber(current) <= 0 then
     return -1
 end
 return redis.call('DECR', KEYS[1])
@@ -55,9 +58,9 @@ return redis.call('DECR', KEYS[1])
 |---|---|---|
 | 현재 값 1 | 0 | 0 |
 | 현재 값 0 | -1 | 0 |
-| 키 없음 | -1 | 키 생성 없음 |
+| 키 없음 | -2 → 어댑터가 null로 변환 | 키 생성 없음 |
 
-`StockService`는 `decrement` 결과가 음수이면 `STOCK_SOLD_OUT`을 반환하고 Redis counter를 복구하지 않는다. 실패가 발생해 실제로 counter를 차감한 경우에만 `increment`로 복구한다.
+`StockService`는 `decrement` 결과가 null이면 공정락 없이 DB 조건부 차감을 실행한다. 결과가 -1이면 `STOCK_SOLD_OUT`을 반환하고 Redis counter를 복구하지 않는다. 실패가 발생해 실제로 counter를 차감한 경우에만 `increment`로 복구한다.
 
 ### 2.3 공정성 기준
 
