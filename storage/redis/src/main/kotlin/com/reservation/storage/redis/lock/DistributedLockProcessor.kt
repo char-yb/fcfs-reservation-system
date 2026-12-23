@@ -14,22 +14,24 @@ class DistributedLockProcessor(
     private val redisLockClient: RedisLockClient,
 ) : DistributedLock {
     private val log by logger()
+    private val localQueue = LocalLockQueue()
 
     override fun <T> executeWithLock(
         key: String,
         waitTime: Duration,
         leaseTime: Duration,
         action: () -> T,
-    ): T {
-        val lock = redisLockClient.getFairLock(key)
-        val acquired = redisLockClient.tryLock(key, lock, waitTime, leaseTime)
-        if (!acquired) throw ErrorException(ErrorType.LOCK_ACQUISITION_FAILED)
-        try {
-            return action()
-        } finally {
-            releaseLock(key, lock)
+    ): T =
+        localQueue.execute(key, waitTime) { remaining ->
+            val lock = redisLockClient.getFairLock(key)
+            val acquired = redisLockClient.tryLock(key, lock, remaining, leaseTime)
+            if (!acquired) throw ErrorException(ErrorType.LOCK_ACQUISITION_FAILED)
+            try {
+                action()
+            } finally {
+                releaseLock(key, lock)
+            }
         }
-    }
 
     private fun releaseLock(
         key: String,

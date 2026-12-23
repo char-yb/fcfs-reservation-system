@@ -10,9 +10,9 @@
 ```text
 [Layer 1] Redis Lua conditional decrement
   - stock:{productOptionId}가 1 이상일 때만 DECR
-  - 0 이하 또는 키 없음이면 값을 바꾸지 않고 -1 반환
+  - 0 이하면 -1, 키가 없으면 DB 폴백
 
-[Layer 2] Redisson 공정락(fair lock)
+[Layer 2] 인스턴스 내부 대기 후 Redisson 공정락(fair lock)
   - lock:booking:{productOptionId}
   - DB 재고 차감 + PENDING 주문 생성 구간만 보호
   - waitTime 1s, leaseTime 5s
@@ -66,9 +66,9 @@ return redis.call('DECR', KEYS[1])
 
 Redis는 단일 스레드로 명령을 처리한다. 따라서 정상 Redis 경로에서는 `stock:{productOptionId}` Lua script가 Redis에 도착한 순서가 처리 순서가 된다.
 
-Redis counter를 통과한 요청은 Redisson 공정락을 사용한다. 공정락은 같은 상품 옵션의 lock 대기자 사이에서 요청 순서를 보존하는 쪽으로 동작하므로, 일반 락보다 특정 애플리케이션 서버나 스레드가 반복적으로 앞서는 위험을 줄인다.
+Redis 차감에 성공한 요청은 인스턴스 안에서 같은 옵션별로 `LocalLockQueue`의 공정락을 기다린다. 먼저 진입한 한 요청만 Redisson 공정락을 시도한다. 여러 요청이 동시에 같은 Redis 락을 획득하려고 반복 호출하는 비용을 줄이기 위해서다. 키별로 실행 중이거나 대기 중인 요청 수를 세고 마지막 요청이 나갈 때 항목을 제거한다.
 
-단, 이 공정성은 "Redis와 lock에 도착한 순서" 기준이다. 클라이언트 네트워크, 로드밸런서, 애플리케이션 서버까지의 지연 차이는 시스템 외부 변동으로 본다.
+인스턴스 안에서는 로컬 락 대기 순서가, 인스턴스 사이에서는 Redis 공정락에 도착한 순서가 영향을 준다. 예를 들어 A 서버에서 두 번째로 대기 중인 요청보다 B 서버의 첫 요청이 먼저 Redis에 도달할 수 있다. 전체 클라이언트의 도착 순서를 보장하지 않는다.
 
 ---
 
@@ -103,7 +103,7 @@ Redis counter를 통과한 요청은 Redisson 공정락을 사용한다. 공정�
 
 현재 `StockService`의 `LOCK_WAIT_TIME`은 1초다.
 
-이 값은 1000 TPS 부하테스트에서 lock 획득 실패가 소수 발생했던 상황을 줄이기 위한 조정이다. Redis counter가 실제 재고 수만큼만 통과시키므로 lock 경합 대상은 제한적이며, 1초 대기는 긴 직렬화가 아니라 DB 예약 구간의 순간 지연을 흡수하기 위한 값이다.
+로컬 대기 시간을 단조 시계로 측정해 1초에서 빼고 남은 시간만 Redisson에 넘긴다. 어느 단계에서든 대기 시간이 소진되면 `LOCK_ACQUISITION_FAILED`로 종료하고 Redis 차감분을 복원한다. Redis 연결 장애 시의 DB 폴백과 구분한다. DB 예약 시간과 네트워크 지연은 별도이므로 응답 시간이 1초를 넘을 수 있다.
 
 ### 3.4 일반 락과 공정락 비교
 

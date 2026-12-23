@@ -13,7 +13,7 @@
 | Redis lock 장애 | counter 복구 후 DB-only fallback. 이미 action이 시작된 경우 원래 예외 유지 |
 | Redis circuit open | Redis 호출을 application에 `RedisUnavailableException`으로 전달 |
 | 재고 소진 | `STOCK_SOLD_OUT` 반환. Redis 장애 fallback 대상 아님 |
-| lock 획득 실패 | `LOCK_ACQUISITION_FAILED` 반환. Redis 장애 fallback 대상 아님 |
+| 로컬 또는 Redis 공정락 획득 실패 | `LOCK_ACQUISITION_FAILED` 반환. Redis 장애 fallback 대상 아님 |
 | 외부 PG 명시적 실패 | 성공 결제 역순 cancel, 주문 FAILED, DB/Redis 재고 복구 |
 | 보상 실패 | `outbox_events`에 `COMPENSATION_FAILURE` 기록 |
 | API 서버가 결제 중 죽음 | 오래된 PENDING 주문이 남을 수 있음. PG 승인 여부와 포인트 차감 여부를 대조한 뒤 복구해야 함 |
