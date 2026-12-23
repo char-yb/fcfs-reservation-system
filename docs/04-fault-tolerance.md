@@ -168,6 +168,19 @@ Redis fallback에서는 공정성과 처리량이 약해진다. 대신 DB `UPDAT
 
 ### 6.1 결제 중 서버 종료
 
+카드와 Y 페이는 승인 요청 전에 주문 ID, 수단, 금액, 고유한 `external_request_id`를 `payments`에 커밋한다. 토큰은 저장하지 않는다. PG 호출 중에는 DB 트랜잭션을 열지 않는다. 승인되면 같은 행에 `pg_transaction_id`와 `APPROVED`를 기록한다. 명시적 거절은 `FAILED`로 기록하고 앞서 성공한 결제를 보상한다.
+
+응답 유실이나 승인 결과 저장 실패 시 주문과 재고를 보류한다. 아래 쿼리로 주문별 시도와 선행 포인트 결제 기록을 조회한다.
+
+```sql
+SELECT order_id, method, amount, status, external_request_id, pg_transaction_id, created_at
+FROM payments
+WHERE order_id = :orderId
+ORDER BY id;
+```
+
+PG 측에서 같은 `external_request_id`의 승인 여부와 금액을 확인한다. `PENDING`만으로 호출 전 중단과 승인 후 중단을 구분할 수 없으므로 확인 전 재승인, 포인트 환불, 재고 반환을 하지 않는다. 현재 모의 PG는 외부 거래 조회를 제공하지 않는다.
+
 예약 DB 트랜잭션은 이미 커밋됐고 결제 실행 중 서버가 종료되면 다음 상태가 남을 수 있다.
 
 | DB 상태 | PG 상태 | 위험 |

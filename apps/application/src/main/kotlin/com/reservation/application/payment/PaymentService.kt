@@ -17,6 +17,7 @@ import com.reservation.support.money.Money
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
+import java.util.UUID
 
 @Service
 class PaymentService(
@@ -43,7 +44,7 @@ class PaymentService(
     fun execute(
         commands: List<PaymentCommand>,
         totalAmount: Money,
-        orderId: Long? = null,
+        orderId: Long,
     ): List<PaymentExecutionResult> {
         validate(commands, totalAmount)
 
@@ -57,19 +58,55 @@ class PaymentService(
         val results = mutableListOf<PaymentExecutionResult>()
         try {
             for (command in ordered) {
-                results.add(strategyRegistry.get(command.method).pay(command))
+                val strategy = strategyRegistry.get(command.method)
+                if (command.method == PaymentMethod.Y_POINT) {
+                    val result = strategy.pay(command)
+                    results.add(result)
+                    paymentRepository.saveAll(
+                        listOf(Payment(0L, orderId, result.method, result.amount, PaymentStatus.APPROVED, result.transactionId, null)),
+                    )
+                } else {
+                    results.add(chargePg(orderId, command, strategy))
+                }
             }
             return results.toList()
-        } catch (e: ErrorException) {
-            // 정의된 비즈니스 오류는 errorType과 logging level을 보존해 GlobalExceptionHandler에 전달한다.
-            log.warn(e) { "복합 결제 실패 (정의된 오류) errorType=${e.errorType}, 보상 처리 시작" }
-            compensate(orderId, results)
+        } catch (e: PaymentOutcomeUnknown) {
+            // PG 대조 전에는 포인트와 예약 재고를 임의로 반환하지 않는다.
             throw e
         } catch (e: Exception) {
-            log.error(e) { "복합 결제 실패 (예기치 못한 오류), 보상 처리 시작" }
-            compensate(orderId, results)
-            throw ErrorException(ErrorType.PAYMENT_DECLINED)
+            val failures = compensate(orderId, results)
+            markCancelled(orderId, results - failures.toSet())
+            throw e
         }
+    }
+
+    private fun chargePg(
+        orderId: Long,
+        command: PaymentCommand,
+        strategy: PaymentStrategy,
+    ): PaymentExecutionResult {
+        val requestId = UUID.randomUUID().toString()
+        val attempt = Payment(0L, orderId, command.method, command.amount, PaymentStatus.PENDING, null, requestId)
+        // execute는 NOT_SUPPORTED이므로 saveAll의 트랜잭션은 PG 호출 전에 커밋된다.
+        paymentRepository.saveAll(listOf(attempt))
+        val result =
+            try {
+                strategy.pay(command.copy(externalRequestId = requestId))
+            } catch (e: ErrorException) {
+                if (e.errorType != ErrorType.PAYMENT_DECLINED && e.errorType != ErrorType.PAYMENT_METHOD_INVALID) {
+                    throw PaymentOutcomeUnknown(requestId, e)
+                }
+                check(paymentRepository.finishAttempt(requestId, PaymentStatus.FAILED, null))
+                throw e
+            } catch (e: Exception) {
+                throw PaymentOutcomeUnknown(requestId, e)
+            }
+        try {
+            check(paymentRepository.finishAttempt(requestId, PaymentStatus.APPROVED, result.transactionId))
+        } catch (e: Exception) {
+            throw PaymentOutcomeUnknown(requestId, e)
+        }
+        return result
     }
 
     /*
@@ -94,26 +131,6 @@ class PaymentService(
         return failures
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    fun saveApproved(
-        orderId: Long,
-        results: List<PaymentExecutionResult>,
-    ): List<Payment> =
-        paymentRepository.saveAll(
-            results.map { result ->
-                Payment(
-                    id = 0L,
-                    orderId = orderId,
-                    method = result.method,
-                    amount = result.amount,
-                    status = PaymentStatus.APPROVED,
-                    pgTransactionId = result.transactionId,
-                    externalRequestId = null,
-                )
-            },
-        )
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun markCancelled(
         orderId: Long,
         results: List<PaymentExecutionResult>,
@@ -149,3 +166,8 @@ class PaymentService(
         }
     }
 }
+
+class PaymentOutcomeUnknown(
+    requestId: String,
+    cause: Exception,
+) : RuntimeException("PG 결과 대조 필요 externalRequestId=$requestId", cause)

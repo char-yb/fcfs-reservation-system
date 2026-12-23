@@ -20,7 +20,12 @@ abstract class PgPaymentStrategy(
                 ?: throw ErrorException(ErrorType.PAYMENT_METHOD_INVALID)
         val response =
             pgGatewayRegistry.get(method).charge(
-                PgChargeRequest(method = pgMethod, amount = command.amount, token = token),
+                PgChargeRequest(
+                    method = pgMethod,
+                    amount = command.amount,
+                    token = token,
+                    externalRequestId = requireNotNull(command.externalRequestId),
+                ),
             )
         return PaymentExecutionResult(method = method, amount = command.amount, transactionId = response.transactionId)
     }

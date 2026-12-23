@@ -2,14 +2,19 @@ package com.reservation.api.booking
 
 import com.reservation.application.booking.BookingFacade
 import com.reservation.application.booking.command.BookingCommand
+import com.reservation.application.payment.PaymentOutcomeUnknown
 import com.reservation.application.payment.command.PaymentCommand
 import com.reservation.application.user.UserPointService
 import com.reservation.domain.order.OrderStatus
 import com.reservation.domain.payment.PaymentMethod
+import com.reservation.domain.payment.PaymentStatus
+import com.reservation.domain.payment.pg.PgChargeRequest
+import com.reservation.domain.payment.pg.PgChargeResponse
 import com.reservation.domain.product.ProductRepository
 import com.reservation.domain.product.ProductType
 import com.reservation.domain.product.StockCounterRepository
 import com.reservation.fixture.RedisContainerFixture
+import com.reservation.pg.MockCreditCardGateway
 import com.reservation.storage.rdb.order.OrderJpaRepository
 import com.reservation.storage.rdb.order.product.OrderProductJpaRepository
 import com.reservation.storage.rdb.payment.PaymentJpaRepository
@@ -41,6 +46,9 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.context.bean.override.mockito.MockitoBean
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+import org.springframework.transaction.support.TransactionSynchronizationManager
+import java.time.Instant
 import java.time.LocalDateTime
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -88,6 +96,101 @@ open class BookingFacadeConcurrencyTest {
     @MockitoBean
     lateinit var stockCounterRepository: StockCounterRepository
 
+    @MockitoSpyBean
+    lateinit var cardGateway: MockCreditCardGateway
+
+    private fun <T> anyArgument(): T = Mockito.any()
+
+    private class ProcessStopped : Error()
+
+    @Test
+    fun interruptedAfterPgApprovalLeavesCommittedAttempt() {
+        val option = saveOpenBookingOptionWithStock(quantity = 1)
+        val command = bookingCommand(option, UUID.randomUUID().toString())
+        lateinit var approvedRequest: PgChargeRequest
+        Mockito
+            .doAnswer { invocation ->
+                TransactionSynchronizationManager.isActualTransactionActive() shouldBe false
+                invocation.callRealMethod()
+                approvedRequest = invocation.getArgument(0)
+                // 일반 예외 보상 경로를 거치지 않고 승인 응답이 유실되는 상황을 모사한다.
+                throw ProcessStopped()
+            }.`when`(cardGateway)
+            .charge(anyArgument())
+
+        shouldThrow<ProcessStopped> { bookingFacade.booking(command) }
+
+        val order = orderJpaRepository.findAll().single()
+        order.status shouldBe OrderStatus.PENDING
+        val attempt = paymentJpaRepository.findAllByOrderId(order.id).single()
+        attempt.status shouldBe PaymentStatus.PENDING
+        attempt.method shouldBe PaymentMethod.CREDIT_CARD
+        attempt.amount.compareTo(approvedRequest.amount.amount) shouldBe 0
+        attempt.pgTransactionId shouldBe null
+        attempt.externalRequestId.isNullOrBlank() shouldBe false
+        attempt.externalRequestId shouldBe approvedRequest.externalRequestId
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 0
+    }
+
+    @Test
+    fun lostPgResponseDoesNotReleaseOrChargeAgain() {
+        val option = saveOpenBookingOptionWithStock(quantity = 2)
+        val command = bookingCommand(option, UUID.randomUUID().toString())
+        Mockito.doThrow(IllegalStateException("PG response lost")).`when`(cardGateway).charge(anyArgument())
+
+        shouldThrow<PaymentOutcomeUnknown> { bookingFacade.booking(command) }
+        shouldThrow<ErrorException> { bookingFacade.booking(command) }.errorType shouldBe ErrorType.DUPLICATE_REQUEST
+
+        Mockito.verify(cardGateway).charge(anyArgument())
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.PENDING
+        paymentJpaRepository.findAll().single().status shouldBe PaymentStatus.PENDING
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 1
+    }
+
+    @Test
+    fun approvalWriteFailureKeepsAttemptAndPointsForReconciliation() {
+        val option = saveOpenBookingOptionWithStock(quantity = 1)
+        pointService.charge(1L, 30_000L)
+        val command =
+            bookingCommand(
+                option,
+                UUID.randomUUID().toString(),
+                listOf(
+                    PaymentCommand(PaymentMethod.Y_POINT, 30_000L, 1L),
+                    PaymentCommand(PaymentMethod.CREDIT_CARD, 70_000L, 1L, mapOf("cardToken" to "card-token")),
+                ),
+            )
+        // PG 승인 응답의 거래 ID가 DB 컬럼 길이를 초과하여 결과 저장만 실패한다.
+        Mockito.doReturn(PgChargeResponse("x".repeat(101), Instant.now())).`when`(cardGateway).charge(anyArgument())
+
+        shouldThrow<PaymentOutcomeUnknown> { bookingFacade.booking(command) }
+
+        val order = orderJpaRepository.findAll().single()
+        order.status shouldBe OrderStatus.PENDING
+        val payments = paymentJpaRepository.findAllByOrderId(order.id)
+        payments.single { it.method == PaymentMethod.CREDIT_CARD }.status shouldBe PaymentStatus.PENDING
+        payments.single { it.method == PaymentMethod.Y_POINT }.status shouldBe PaymentStatus.APPROVED
+        pointService.getPoint(1L).pointBalance shouldBe 0L
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 0
+    }
+
+    @Test
+    fun rejectedChargeClosesAttemptAndReleasesStock() {
+        val option = saveOpenBookingOptionWithStock(quantity = 1)
+        val command =
+            bookingCommand(
+                option,
+                UUID.randomUUID().toString(),
+                listOf(PaymentCommand(PaymentMethod.CREDIT_CARD, 100_000L, 1L, mapOf("cardToken" to "exceeded_limit_test"))),
+            )
+
+        shouldThrow<ErrorException> { bookingFacade.booking(command) }.errorType shouldBe ErrorType.PAYMENT_DECLINED
+
+        orderJpaRepository.findAll().single().status shouldBe OrderStatus.FAILED
+        paymentJpaRepository.findAll().single().status shouldBe PaymentStatus.FAILED
+        productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 1
+    }
+
     @BeforeEach
     fun setUp() {
         paymentJpaRepository.deleteAll()
@@ -115,7 +218,10 @@ open class BookingFacadeConcurrencyTest {
         productStockJpaRepository.findById(option).orElseThrow().remainingQuantity shouldBe 1
         orderJpaRepository.count() shouldBe 1L
         orderProductJpaRepository.count() shouldBe 1L
-        paymentJpaRepository.count() shouldBe 1L
+        val approved = paymentJpaRepository.findAll().single()
+        approved.status shouldBe PaymentStatus.APPROVED
+        approved.externalRequestId.isNullOrBlank() shouldBe false
+        approved.pgTransactionId.isNullOrBlank() shouldBe false
         Mockito.verify(stockCounterRepository).increment(option)
     }
 

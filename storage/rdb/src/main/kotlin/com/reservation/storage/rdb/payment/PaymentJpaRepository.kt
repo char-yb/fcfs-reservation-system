@@ -12,6 +12,21 @@ interface PaymentJpaRepository : JpaRepository<PaymentEntity, Long> {
     @Query(
         """
         UPDATE PaymentEntity p
+        SET p.status = :status, p.pgTransactionId = :transactionId, p.updatedAt = CURRENT_TIMESTAMP
+        WHERE p.externalRequestId = :externalRequestId AND p.status = :pending
+        """,
+    )
+    fun finishAttempt(
+        externalRequestId: String,
+        status: PaymentStatus,
+        transactionId: String?,
+        pending: PaymentStatus = PaymentStatus.PENDING,
+    ): Int
+
+    @Modifying
+    @Query(
+        """
+        UPDATE PaymentEntity p
         SET p.status = :status
         WHERE p.orderId = :orderId
           AND p.pgTransactionId IN :transactionIds

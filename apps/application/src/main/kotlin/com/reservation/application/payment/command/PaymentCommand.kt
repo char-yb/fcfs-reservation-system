@@ -10,6 +10,7 @@ data class PaymentCommand(
     val amount: Money,
     val userId: Long,
     val attributes: Map<String, String> = emptyMap(),
+    val externalRequestId: String? = null,
 ) {
     fun pointAmount(): Long =
         try {

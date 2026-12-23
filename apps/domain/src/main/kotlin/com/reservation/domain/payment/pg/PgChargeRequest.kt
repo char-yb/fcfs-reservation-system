@@ -6,4 +6,5 @@ data class PgChargeRequest(
     val method: String,
     val amount: Money,
     val token: String,
+    val externalRequestId: String,
 )

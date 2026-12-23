@@ -62,8 +62,9 @@ class BookingFacadeTest :
                     "order:PENDING",
                     "lock:exit",
                     "pay:Y_POINT",
-                    "pay:CREDIT_CARD",
                     "payment:APPROVED:Y_POINT",
+                    "payment:PENDING:CREDIT_CARD",
+                    "pay:CREDIT_CARD",
                     "payment:APPROVED:CREDIT_CARD",
                     "order:CONFIRMED",
                 )
@@ -209,8 +210,9 @@ class BookingFacadeTest :
                     "stock:decrement",
                     "order:PENDING",
                     "pay:Y_POINT",
-                    "pay:CREDIT_CARD",
                     "payment:APPROVED:Y_POINT",
+                    "payment:PENDING:CREDIT_CARD",
+                    "pay:CREDIT_CARD",
                     "payment:APPROVED:CREDIT_CARD",
                     "cancel:CREDIT_CARD:tx_CREDIT_CARD",
                     "cancel:Y_POINT:tx_Y_POINT",
@@ -221,7 +223,22 @@ class BookingFacadeTest :
                 )
         }
 
-        "결제 저장 실패 시 성공 결제를 보상하고 주문과 재고를 복구한다" {
+        "시도 저장이 실패하면 PG를 호출하지 않고 재고를 복구한다" {
+            val fixture = bookingFacadeFixture(paymentSaveFailure = IllegalStateException("insert failed"))
+            shouldThrow<IllegalStateException> {
+                fixture.facade.booking(bookingCommand(payments = listOf(paymentCommand(PaymentMethod.CREDIT_CARD, 100_000L))))
+            }
+            fixture.paymentEvents.none { it.startsWith("pay:") } shouldBe true
+            fixture.stockRepository.stocks[1L]?.remainingQuantity shouldBe 1
+            fixture
+                .orderRepository
+                .orders
+                .values
+                .single()
+                .status shouldBe OrderStatus.FAILED
+        }
+
+        "포인트 저장 실패 시 포인트를 보상하고 PG 호출 전에 주문과 재고를 복구한다" {
             val events = mutableListOf<String>()
             val fixture =
                 bookingFacadeFixture(
@@ -255,8 +272,6 @@ class BookingFacadeTest :
                     "stock:decrement",
                     "order:PENDING",
                     "pay:Y_POINT",
-                    "pay:CREDIT_CARD",
-                    "cancel:CREDIT_CARD:tx_CREDIT_CARD",
                     "cancel:Y_POINT:tx_Y_POINT",
                     "order:FAILED",
                     "stock:increment",

@@ -2,6 +2,7 @@ package com.reservation.application.booking
 
 import com.reservation.application.booking.command.BookingCommand
 import com.reservation.application.booking.result.BookingResult
+import com.reservation.application.payment.PaymentOutcomeUnknown
 import com.reservation.application.payment.PaymentService
 import com.reservation.application.product.ProductService
 import com.reservation.application.product.StockService
@@ -45,10 +46,12 @@ class BookingFacade(
         var paymentResults = emptyList<PaymentExecutionResult>()
         try {
             paymentResults = paymentService.execute(command.payments, command.totalAmount, reservedOrder.id)
-            paymentService.saveApproved(reservedOrder.id, paymentResults)
 
             val confirmed = bookingReservationProcessor.confirm(reservedOrder.id)
             return BookingResult(orderId = confirmed.id, status = confirmed.status, payments = paymentResults)
+        } catch (e: PaymentOutcomeUnknown) {
+            log.error(e) { "결제 결과 미확정 orderId=${reservedOrder.id}" }
+            throw e
         } catch (e: Exception) {
             log.warn(e) { "예약 결제/확정 실패 orderId=${reservedOrder.id}, DB 재고 복구" }
             if (paymentResults.isNotEmpty()) {

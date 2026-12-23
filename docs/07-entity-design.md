@@ -369,7 +369,7 @@ val orderId: Long
 | `amount` | `DECIMAL(19, 2) NOT NULL` | 이 결제 수단으로 결제한 금액. 복합 결제에서 각 수단별 부담 금액이다. V3 마이그레이션에서 `BIGINT`에서 `DECIMAL(19,2)`로 변경되었다. |
 | `status` | `VARCHAR(20) NOT NULL` | 결제 상태. 값: `PENDING`, `APPROVED`, `FAILED`, `CANCELLED`. `APPROVED`는 PG 또는 포인트 차감 성공, `CANCELLED`는 보상 취소 완료를 나타낸다. |
 | `pg_transaction_id` | `VARCHAR(100)` | PG가 반환한 트랜잭션 식별자. `Y_POINT` 내부 결제는 PG를 거치지 않으므로 NULL이다. 결제 취소나 이중 청구 확인 시 PG 측 조회 키로 사용한다. |
-| `external_request_id` | `VARCHAR(100)` | PG 요청 시 전달한 외부 요청 식별자. PG 멱등성 검증과 중복 승인 방지를 위한 키다. 내부 결제 수단(`Y_POINT`)은 NULL이다. |
+| `external_request_id` | `VARCHAR(100)` | V7부터 UNIQUE. PG 요청 전에 저장하고 승인 요청에 전달하는 외부 요청 식별자. PG 멱등성 검증과 중복 승인 방지를 위한 키다. 내부 결제 수단(`Y_POINT`)은 NULL이다. |
 | `created_at` | `DATETIME(3) NOT NULL` | 결제 레코드 생성 시각. |
 | `updated_at` | `DATETIME(3)` | 마지막 상태 변경 시각. |
 | `deleted_at` | `DATETIME(3)` | soft delete 시각. |

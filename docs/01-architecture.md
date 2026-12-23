@@ -326,9 +326,15 @@ sequenceDiagram
     D-->>S: reserved order
     S-->>F: redisCounterReserved=true
     F->>P: execute payments
-    P->>G: Y_POINT first, then CREDIT_CARD/Y_PAY
-    G-->>P: approved
-    P->>D: payments APPROVED save
+    opt Y_POINT
+        P->>D: deduct points and record APPROVED payment
+    end
+    opt CREDIT_CARD or Y_PAY
+        P->>D: commit PENDING payment with unique external_request_id
+        P->>G: charge with external_request_id
+        G-->>P: approved
+        P->>D: update PENDING to APPROVED with pg_transaction_id
+    end
     F->>D: order CONFIRMED + order_products.confirmed_at
     F-->>A: BookingResult
     A-->>C: 200 CONFIRMED

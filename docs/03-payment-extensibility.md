@@ -102,6 +102,7 @@ val response =
             method = "CARD",
             amount = command.amount,
             token = cardToken,
+            externalRequestId = requireNotNull(command.externalRequestId),
         ),
     )
 ```
@@ -199,6 +200,8 @@ val ordered = commands.sortedBy { command ->
     }
 }
 ```
+
+카드와 Y 페이는 외부 호출 전 `payments`에 `PENDING`을 커밋한다. PG 어댑터는 서버가 발급한 `externalRequestId`를 PG의 요청 식별자에 매핑해야 한다. 승인 여부가 불명확하면 주문과 결제를 보류하고 [결제 장애 대응 절차](04-fault-tolerance.md#61-결제-중-서버-종료)에 따라 대조한다.
 
 보상은 best-effort다. 취소 자체가 실패하면 로그를 남기고, `outbox_events`에 `COMPENSATION_FAILURE` 이벤트를 저장한다. 현재 구현은 worker 재시도까지 자동 수행하지 않고, 사후 확인 가능한 근거를 남기는 단계다.
 

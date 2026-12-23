@@ -41,13 +41,14 @@ class PaymentStrategyTest :
                         amount = 70_000L,
                         userId = 1L,
                         attributes = mapOf("cardToken" to "card-token"),
-                    ),
+                    ).copy(externalRequestId = "request-id"),
                 )
 
             result.method shouldBe PaymentMethod.CREDIT_CARD
             gateway.chargeRequests.single().method shouldBe "CARD"
             gateway.chargeRequests.single().amount shouldBe Money(70_000L)
             gateway.chargeRequests.single().token shouldBe "card-token"
+            gateway.chargeRequests.single().externalRequestId shouldBe "request-id"
         }
 
         "신용카드 토큰이 없으면 결제를 거부한다" {
@@ -72,13 +73,14 @@ class PaymentStrategyTest :
                         amount = 70_000L,
                         userId = 1L,
                         attributes = mapOf("payToken" to "pay-token"),
-                    ),
+                    ).copy(externalRequestId = "request-id"),
                 )
 
             result.method shouldBe PaymentMethod.Y_PAY
             gateway.chargeRequests.single().method shouldBe "Y_PAY"
             gateway.chargeRequests.single().amount shouldBe Money(70_000L)
             gateway.chargeRequests.single().token shouldBe "pay-token"
+            gateway.chargeRequests.single().externalRequestId shouldBe "request-id"
         }
 
         "Y 페이 토큰이 없으면 결제를 거부한다" {

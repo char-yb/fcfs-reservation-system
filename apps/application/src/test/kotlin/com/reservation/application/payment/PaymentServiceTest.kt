@@ -26,10 +26,11 @@ class PaymentServiceTest :
                             paymentCommand(PaymentMethod.Y_PAY, amount = 70_000),
                             paymentCommand(PaymentMethod.Y_POINT, amount = 30_000),
                         ),
+                    orderId = 1L,
                     totalAmount = Money(100_000L),
                 )
 
-            fixture.events shouldBe listOf("pay:Y_POINT", "pay:Y_PAY")
+            fixture.events shouldBe listOf("pay:Y_POINT", "payment:APPROVED:Y_POINT", "payment:PENDING:Y_PAY", "pay:Y_PAY", "payment:APPROVED:Y_PAY")
             results.map { it.method } shouldBe listOf(PaymentMethod.Y_POINT, PaymentMethod.Y_PAY)
         }
 
@@ -45,12 +46,13 @@ class PaymentServiceTest :
                                 paymentCommand(PaymentMethod.Y_PAY, amount = 70_000),
                                 paymentCommand(PaymentMethod.Y_POINT, amount = 30_000),
                             ),
+                        orderId = 1L,
                         totalAmount = Money(100_000L),
                     )
                 }
 
             exception.errorType shouldBe ErrorType.PAYMENT_DECLINED
-            fixture.events shouldBe listOf("pay:Y_POINT", "pay:Y_PAY", "cancel:Y_POINT:tx_Y_POINT")
+            fixture.events shouldBe listOf("pay:Y_POINT", "payment:APPROVED:Y_POINT", "payment:PENDING:Y_PAY", "pay:Y_PAY", "payment:FAILED:Y_PAY", "cancel:Y_POINT:tx_Y_POINT", "payment:CANCELLED:Y_POINT")
         }
 
         "보상 처리는 성공한 결제의 역순으로 실행한다" {

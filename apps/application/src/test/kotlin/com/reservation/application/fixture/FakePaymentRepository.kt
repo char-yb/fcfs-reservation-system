@@ -27,6 +27,19 @@ class FakePaymentRepository(
         return saved
     }
 
+    override fun finishAttempt(
+        externalRequestId: String,
+        status: PaymentStatus,
+        transactionId: String?,
+    ): Boolean {
+        val index = payments.indexOfFirst { it.externalRequestId == externalRequestId && it.status == PaymentStatus.PENDING }
+        if (index < 0) return false
+        val attempt = payments[index]
+        payments[index] = attempt.copy(status = status, pgTransactionId = transactionId)
+        events.add("payment:${status.name}:${attempt.method.name}")
+        return true
+    }
+
     override fun findByOrderId(orderId: Long): List<Payment> = payments.filter { it.orderId == orderId }
 
     override fun updateStatusByOrderIdAndTransactionIds(
