@@ -53,6 +53,8 @@ datasource:
     username: ${DATASOURCE_RESERVATION_USERNAME}
     password: ${DATASOURCE_RESERVATION_PASSWORD}
     pool-name: reservation-pool
+    # 락 안에서 Spring 트랜잭션마다 SET autocommit을 두 번 보내지 않는다.
+    auto-commit: false
     maximum-pool-size: 30
     minimum-idle: 5
     connection-timeout: 3000

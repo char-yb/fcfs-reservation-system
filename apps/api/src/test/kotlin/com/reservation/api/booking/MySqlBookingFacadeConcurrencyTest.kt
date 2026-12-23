@@ -11,15 +11,16 @@ import org.testcontainers.mysql.MySQLContainer
 import java.sql.Connection
 import javax.sql.DataSource
 
-@ActiveProfiles("mysql-test")
+@ActiveProfiles("prod")
 class MySqlBookingFacadeConcurrencyTest : BookingFacadeConcurrencyTest() {
     @Test
-    @DisplayName("예약 동시성 테스트는 MySQL의 REPEATABLE READ 격리 수준에서 실행한다")
+    @DisplayName("MySQL 예약 풀은 자동 커밋을 끄고 REPEATABLE READ 격리 수준을 사용한다")
     fun verifyDatabase(
         @Autowired dataSource: DataSource,
     ) {
         dataSource.connection.use { connection ->
             connection.metaData.databaseProductName shouldBe "MySQL"
+            connection.autoCommit shouldBe false
             connection.transactionIsolation shouldBe Connection.TRANSACTION_REPEATABLE_READ
         }
     }

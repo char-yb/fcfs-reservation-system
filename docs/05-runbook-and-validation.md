@@ -366,8 +366,8 @@ Gradle 테스트 결과는 각 모듈의 `build/reports/tests/test/index.html`�
 ./gradlew :apps:api:test --tests '*MySqlBookingFacadeConcurrencyTest'
 ```
 
-`mysql-test` 프로필에서 MySQL 8.4 컨테이너에 Flyway 마이그레이션을 적용한다. 로컬 시드는 로드하지 않는다.
-H2와 동일한 예약·포인트 동시성 테스트를 실행하고 연결된 DB와 REPEATABLE READ 격리 수준을 확인한다.
+`prod`의 MySQL 풀 설정을 읽고 MySQL·Redis 연결 정보는 테스트 컨테이너 값으로 덮어쓴다. MySQL 8.4 컨테이너에 Flyway 마이그레이션을 적용하며 로컬 시드는 로드하지 않는다.
+H2와 동일한 예약·포인트 동시성 테스트를 실행하고 연결된 DB, 자동 커밋 비활성화와 REPEATABLE READ 격리 수준을 확인한다.
 재고 카운터는 장애와 키 유실을 재현하기 위해 모의 객체를 사용한다. Redis Lua 동작은 `:storage:redis:test`에서 실제 Redis로 검증한다.
 
 ### 로컬 검증 명령
