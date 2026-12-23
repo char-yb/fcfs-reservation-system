@@ -87,12 +87,13 @@ Redis 차감에 성공한 요청은 인스턴스 안에서 같은 옵션별로 `
 
 | 작업 | 설명 |
 |---|---|
-| 중복 `order_key` 조회 | 같은 Idempotency-Key 재사용 방지 |
 | DB 재고 차감 | `remaining_quantity > 0` 조건부 update |
-| 주문 생성 | `orders`에 `PENDING` 저장 |
+| 주문 생성 | `orders`에 `PENDING` 저장 시 `uk_order_key`로 중복을 거절 |
 | 주문 상품 생성 | `order_products`에 상품/옵션 연결 |
 
 정상적으로는 수십~수백 ms 안에 끝나는 구간이다. `leaseTime=5s`는 DB 지연이나 GC pause에 대한 버퍼로 둔다. Redisson watchdog은 사용하지 않는다. 유한한 임계 구간이 명확하므로 자동 무한 연장보다 명시적 leaseTime이 운영상 안전하다.
+
+공정락 해제 시 Redisson 3.45.1의 `unlock()` Lua가 현재 스레드의 소유권을 확인한 다음 보유 횟수를 줄인다. 별도 조회 왕복은 생략한다. lease 만료 후 다른 요청이 락을 획득하면 해제 시 발생하는 `IllegalMonitorStateException`을 기록하고 기존 작업의 결과나 예외를 유지한다. [검증 결과](11-booking-lock-throughput.md)
 
 ### 3.3 waitTime 1초
 
@@ -160,9 +161,8 @@ affected rows가 0이면 매진이다. InnoDB는 UPDATE 시 row-level X-lock을 
 2. StockService: Redis Lua counter 차감
 3. StockService: Redisson 공정락 획득
 4. BookingReservationProcessor.reserve(REQUIRES_NEW)
-   - order_key 중복 확인
-   - DB 재고 조건부 차감
-   - PENDING 주문 생성
+   - DB 재고 조건부 차감 (실패 시 order_key 조회로 중복과 매진 구분)
+   - PENDING 주문 생성 (order_key 유일 제약)
    - order_products 생성
 5. lock 해제
 6. PaymentService.execute(NOT_SUPPORTED)
@@ -203,7 +203,7 @@ DB-only 폴백에서 추가 락 제어는 불필요하다.
 
 MySQL 기본 격리 수준 REPEATABLE READ에서 UPDATE/DELETE 구문은 snapshot이 아닌 **current read**를 사용한다. T1이 커밋한 재고 감소가 T2의 UPDATE 조건 평가에 즉시 반영되므로, 동시 실행에서도 오버셀링이 발생하지 않는다.
 
-`orders.order_key`의 `uk_order_key` UNIQUE 제약이 추가 보호선이다. `findByOrderKey` 중복 확인이 race condition에서 통과하더라도 `save` 시점에 DB가 차단한다.
+예약 성공 경로에서 `orders.order_key`의 `uk_order_key` UNIQUE 제약이 중복을 차단한다. 주문 저장이 충돌하면 `DUPLICATE_REQUEST`로 예약 트랜잭션이 롤백돼 DB 재고가 보존된다. Redis 카운터를 차감했다면 한 번 복구한다. DB 재고 차감 실패 시에만 `findByOrderKey`로 중복과 매진을 구분한다.
 
 별도 `SELECT ... FOR UPDATE`를 추가하면 X-lock을 이중으로 획득하는 오버헤드만 생긴다.
 
