@@ -39,6 +39,8 @@ Redis 장애 판별은 `storage:redis` 모듈 책임이다. `apps:application`�
 
 `StockRedisCounterRepository.increment`에는 circuit breaker를 두지 않는다. 보상/복구성 `INCR`은 circuit open 때문에 호출 자체가 차단되면 counter drift를 만들 수 있으므로 실제 Redis 호출을 시도하고 실패는 로그로 남긴다.
 
+차감과 복구가 실제로 재고를 바꿀 때마다 결과 키 하나를 30초간 보관한다. 이 시간 안에 같은 Redis 명령이 재전송되면 저장된 결과를 반환한다. 키 만료·축출, 별도 호출, 모든 재시도 실패 후 DB 폴백에 따른 재고 차이는 이 방식으로 방지할 수 없다.
+
 ### 2.2 예외 변환
 
 `RedisCircuitBreakerExceptionAspect`는 `storage:redis` 안의 circuit 대상 메서드에서 발생한 다음 예외를 `RedisUnavailableException`으로 변환한다.

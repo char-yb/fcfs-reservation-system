@@ -87,17 +87,9 @@ Redis counter를 통과한 소수 요청은 공정락으로 DB 예약 구간에 
 
 ### 선택
 
-`StockRedisCounterRepository.decrement`를 Redisson `RScript` 기반 Lua 조건부 차감으로 구현했다.
+`StockRedisCounterRepository`는 Lua에서 잔량을 확인하고 차감한다. 매진이면 -1을 반환하고 복구하지 않는다. 재고 키가 없으면 -2를 반환하고 저장소에서 `null`로 변환해 DB 경로로 넘긴다.
 
-```lua
-local current = tonumber(redis.call('GET', KEYS[1]) or '0')
-if current <= 0 then
-    return -1
-end
-return redis.call('DECR', KEYS[1])
-```
-
-`current <= 0` 또는 키가 없으면 값을 바꾸지 않고 `-1`을 반환한다. 따라서 sold-out 응답에서는 Redis counter 복구 `INCR`을 호출하지 않는다.
+Redisson의 응답 타임아웃 후 차감과 복구 명령이 다시 실행되는 현상을 재현했다. 재시도를 끄면 이미 적용한 차감의 결과를 잃을 수 있다. 호출별로 변경 직후 잔량을 30초간 Redis에 저장해 재전송 시 최초 결과를 돌려준다. [재현과 검증](docs/10-redis-stock-retry.md)
 
 ### 왜 그렇게 판단했는지
 

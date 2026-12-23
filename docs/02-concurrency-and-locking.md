@@ -34,23 +34,18 @@ Layer 1은 매진 요청을 Redis 명령 1회로 빠르게 거절한다. Layer 2
 | 키 | 타입 | 용도 |
 |---|---|---|
 | `stock:{productOptionId}` | String number | 상품 옵션의 Redis 잔여 재고 |
+| `stock-op:{stock:1}:<uuid>` | String number | 옵션 1의 변경 직후 잔량, 30초 후 만료 |
 
 Redis counter는 API 기동 시 `StockCounterInitializer`가 DB `product_stock.remaining_quantity` 값을 기준으로 초기화한다.
 
-### 2.2 Lua 조건부 차감
+### 2.2 Lua 차감과 복구
 
-현재 `StockRedisCounterRepository.decrement`는 Redisson `RScript`로 다음 Lua script를 실행한다.
+`StockRedisCounterRepository`는 호출마다 UUID를 만들고 재고 키와 결과 키를 같은 슬롯에 둔다. Redisson이 응답을 기다리다 같은 명령을 다시 보내면 Lua가 저장된 잔량을 반환한다. 마지막 한 개를 차감한 결과인 0도 그대로 반환한다.
 
-```lua
-local current = redis.call('GET', KEYS[1])
-if not current then
-    return -2
-end
-if tonumber(current) <= 0 then
-    return -1
-end
-return redis.call('DECR', KEYS[1])
-```
+1. 결과 키가 있으면 재고를 바꾸지 않고 이전 결과를 반환한다.
+2. 재고 키가 없으면 -2를 반환한다. 차감 호출은 이를 `null`로 변환해 DB 경로로 넘기고 복구 호출은 키를 새로 만들지 않는다.
+3. 차감 시 잔량이 0 이하면 -1로 매진 처리한다. 매진과 키 부재에는 결과 키를 만들지 않는다.
+4. 그 외에는 같은 Lua 실행에서 차감 또는 복구 후 잔량을 30초간 저장한다. 별도 호출에는 새 UUID를 쓴다.
 
 이전 방식인 `DECR 후 음수면 INCR 보정`은 고부하에서 Redis counter drift를 만들 수 있다. 현재 방식은 재고가 없을 때 값을 바꾸지 않는다.
 
