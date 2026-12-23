@@ -27,6 +27,14 @@ class PaymentService(
 ) {
     private val log by logger()
 
+    fun validate(
+        commands: List<PaymentCommand>,
+        totalAmount: Money,
+    ) {
+        validator.validate(commands)
+        validator.validateTotal(commands, totalAmount)
+    }
+
     /*
      * 결제 실행은 외부 PG 호출과 포인트 차감을 포함한다.
      * 상위 DB 트랜잭션에 묶이면 원격 호출 시간만큼 커넥션과 락을 점유하므로 기존 트랜잭션을 중단한다.
@@ -37,8 +45,7 @@ class PaymentService(
         totalAmount: Money,
         orderId: Long? = null,
     ): List<PaymentExecutionResult> {
-        validator.validate(commands)
-        validator.validateTotal(commands, totalAmount)
+        validate(commands, totalAmount)
 
         val ordered =
             commands.sortedBy { command ->

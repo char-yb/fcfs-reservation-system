@@ -2,6 +2,7 @@ package com.reservation.application.booking
 
 import com.reservation.application.fixture.bookingCommand
 import com.reservation.application.fixture.bookingFacadeFixture
+import com.reservation.application.payment.command.PaymentCommand
 import com.reservation.application.payment.fixture.paymentCommand
 import com.reservation.domain.order.OrderStatus
 import com.reservation.domain.outbox.OutboxEventType
@@ -9,6 +10,7 @@ import com.reservation.domain.payment.PaymentMethod
 import com.reservation.domain.payment.PaymentStatus
 import com.reservation.support.error.ErrorException
 import com.reservation.support.error.ErrorType
+import com.reservation.support.money.Money
 import com.reservation.support.redis.RedisUnavailableException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.StringSpec
@@ -16,6 +18,24 @@ import io.kotest.matchers.shouldBe
 
 class BookingFacadeTest :
     StringSpec({
+        "합계가 맞아도 소수 포인트는 재고 예약과 결제 전에 거절한다" {
+            val fixture = bookingFacadeFixture(recordLockEvents = true)
+            val payments =
+                listOf(
+                    PaymentCommand(PaymentMethod.CREDIT_CARD, Money(99_999.10), 1L),
+                    PaymentCommand(PaymentMethod.Y_POINT, Money(0.90), 1L),
+                )
+
+            val failure = shouldThrow<ErrorException> { fixture.facade.booking(bookingCommand(payments = payments)) }
+
+            failure.errorType shouldBe ErrorType.PAYMENT_METHOD_INVALID
+            fixture.counterRepository.remaining shouldBe 2L
+            fixture.counterRepository.incrementCalls shouldBe 0
+            fixture.stockRepository.stocks[1L]?.remainingQuantity shouldBe 1
+            fixture.orderRepository.orders.size shouldBe 0
+            fixture.paymentEvents.size shouldBe 0
+        }
+
         "예약 성공 시 재고를 차감하고 주문을 확정한다" {
             val events = mutableListOf<String>()
             val fixture = bookingFacadeFixture(events = events, recordLockEvents = true)

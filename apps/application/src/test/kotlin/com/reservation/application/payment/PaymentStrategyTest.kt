@@ -18,6 +18,18 @@ import io.kotest.matchers.shouldBe
 
 class PaymentStrategyTest :
     StringSpec({
+        "정수로 정확히 표현되는 포인트만 차감한다" {
+            val service = UserPointService(FakeUserPointRepository(listOf(userPoint(pointBalance = 100L))))
+            val strategy = YPointPaymentStrategy(service)
+            val command = PaymentCommand(PaymentMethod.Y_POINT, Money("40.00".toBigDecimal()), 1L)
+            strategy.pay(command)
+            listOf("0.90", "9223372036854775808").forEach { amount ->
+                val failure = shouldThrow<ErrorException> { strategy.pay(command.copy(amount = Money(amount.toBigDecimal()))) }
+                failure.errorType shouldBe ErrorType.PAYMENT_METHOD_INVALID
+            }
+            service.getPoint(1L).pointBalance shouldBe 60L
+        }
+
         "신용카드는 카드 토큰으로 PG 결제를 요청한다" {
             val gateway = RecordingPaymentGateway(PaymentMethod.CREDIT_CARD)
             val strategy = CreditCardPaymentStrategy(PgGatewayRegistry(listOf(gateway)))

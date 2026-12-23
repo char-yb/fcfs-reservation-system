@@ -22,6 +22,7 @@ class UserPointService(
         userId: Long,
         amount: Long,
     ): UserPoint {
+        if (amount <= 0) throw ErrorException(ErrorType.INVALID_REQUEST)
         val userPoint =
             userPointRepository.findByUserId(userId)
                 ?: return userPointRepository.save(UserPoint(userId = userId, pointBalance = amount))
@@ -34,6 +35,7 @@ class UserPointService(
         userId: Long,
         amount: Long,
     ): String {
+        if (amount <= 0) throw ErrorException(ErrorType.INVALID_REQUEST)
         if (!userPointRepository.deductIfEnough(userId, amount)) {
             userPointRepository.findByUserId(userId)
                 ?: throw ErrorException(ErrorType.USER_NOT_FOUND)

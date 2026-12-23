@@ -14,6 +14,7 @@ class PaymentValidator {
             throw ErrorException(ErrorType.PAYMENT_METHOD_INVALID)
         }
 
+        commands.filter { it.method == PaymentMethod.Y_POINT }.forEach { it.pointAmount() }
         val methods = commands.map { it.method }
         if (methods.size != methods.toSet().size) {
             throw ErrorException(ErrorType.PAYMENT_METHOD_INVALID)

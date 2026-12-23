@@ -15,7 +15,7 @@ class YPointPaymentStrategy(
     override val method: PaymentMethod = PaymentMethod.Y_POINT
 
     override fun pay(command: PaymentCommand): PaymentExecutionResult {
-        val txId = userPointService.deduct(command.userId, command.amount.toLong())
+        val txId = userPointService.deduct(command.userId, command.pointAmount())
         return PaymentExecutionResult(method = method, amount = command.amount, transactionId = txId)
     }
 

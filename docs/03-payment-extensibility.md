@@ -115,8 +115,10 @@ val response =
 `YPointPaymentStrategy`는 외부 PG를 호출하지 않고 `UserPointService`로 포인트를 차감/환불한다.
 
 ```kotlin
-val txId = userPointService.deduct(command.userId, command.amount)
+val txId = userPointService.deduct(command.userId, command.pointAmount())
 ```
+
+예약 전에 결제 조합과 합계를 검증하고 Y 포인트는 양의 정수만 허용한다. 실제 차감에도 같은 정확 변환을 적용한다.
 
 포인트는 내부 DB 변경이고, 카드/Y 페이는 외부 PG 호출이다. 이 차이는 전략 내부에 캡슐화되어 `PaymentService`는 결제 수단별 세부 흐름을 알 필요가 없다.
 

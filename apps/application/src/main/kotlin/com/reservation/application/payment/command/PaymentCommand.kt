@@ -1,6 +1,8 @@
 package com.reservation.application.payment.command
 
 import com.reservation.domain.payment.PaymentMethod
+import com.reservation.support.error.ErrorException
+import com.reservation.support.error.ErrorType
 import com.reservation.support.money.Money
 
 data class PaymentCommand(
@@ -9,6 +11,13 @@ data class PaymentCommand(
     val userId: Long,
     val attributes: Map<String, String> = emptyMap(),
 ) {
+    fun pointAmount(): Long =
+        try {
+            amount.amount.longValueExact()
+        } catch (_: ArithmeticException) {
+            throw ErrorException(ErrorType.PAYMENT_METHOD_INVALID)
+        }
+
     constructor(
         method: PaymentMethod,
         amount: Long,

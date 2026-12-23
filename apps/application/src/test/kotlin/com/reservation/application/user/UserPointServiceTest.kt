@@ -84,4 +84,16 @@ class UserPointServiceTest :
 
             repository.points[1L]?.pointBalance shouldBe 10_000L
         }
+
+        "0과 음수는 충전하거나 차감할 수 없다" {
+            val repository = FakeUserPointRepository(listOf(userPoint(pointBalance = 100L)))
+            val service = UserPointService(repository)
+            listOf(0L, -1L).forEach { amount ->
+                shouldThrow<ErrorException> { service.charge(2L, amount) }
+                shouldThrow<ErrorException> { service.charge(1L, amount) }
+                shouldThrow<ErrorException> { service.deduct(1L, amount) }
+            }
+            repository.findByUserId(2L) shouldBe null
+            service.getPoint(1L).pointBalance shouldBe 100L
+        }
     })

@@ -28,6 +28,8 @@ class BookingFacade(
             throw ErrorException(ErrorType.ORDER_AMOUNT_INVALID)
         }
 
+        paymentService.validate(command.payments, command.totalAmount)
+
         lateinit var reservedOrder: Order
         val redisCounterReserved =
             stockService.executeWithStockReservation(
